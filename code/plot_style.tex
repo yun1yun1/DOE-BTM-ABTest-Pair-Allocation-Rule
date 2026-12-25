@@ -1,0 +1,16 @@
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor}
+\usepackage{fontspec}
+\IfFontExistsTF{NimbusRoman-Regular.otf}{
+\setmainfont{NimbusRoman-Regular.otf}[BoldFont=NimbusRoman-Bold.otf,ItalicFont=NimbusRoman-Italic.otf,BoldItalicFont=NimbusRoman-BoldItalic.otf]
+}{\IfFontExistsTF{TeX Gyre Termes}{\setmainfont{TeX Gyre Termes}}{\setmainfont{Latin Modern Roman}}}
+\setsansfont{Latin Modern Sans}
+\usepackage{xetexko}
+\IfFontExistsTF{Noto Serif CJK KR}{\setmainhangulfont{Noto Serif CJK KR}}{\setmainhangulfont{UnBatang}}
+\IfFontExistsTF{Noto Sans CJK KR}{\setsanshangulfont{Noto Sans CJK KR}}{\setsanshangulfont{UnDotum}}
+\usepackage{tikz}
+\definecolor{ink}{HTML}{172C40}
+\definecolor{slate}{HTML}{56697C}
+\definecolor{sea}{HTML}{006A68}
+\definecolor{rust}{HTML}{B64921}
+\definecolor{grid}{HTML}{CFDADF}
+\definecolor{mist}{HTML}{E3F2EF}

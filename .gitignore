@@ -1,0 +1,13 @@
+/data/
+/results/
+/figures/
+/.venv/
+__pycache__/
+*.py[cod]
+*.so
+*.dylib
+*.dll
+*.o
+*.aux
+*.log
+.DS_Store
