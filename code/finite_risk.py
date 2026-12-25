@@ -114,10 +114,10 @@ def choices(rule, feasible, batches, counts, info):
     return distribution
 
 
-def experiment(spacing=None, strict=False, batch=1):
+def experiment(spacing=None, strict=False, batch=1, span=log(19)):
     if spacing is None:
         n, q = 4, 2
-        a = log(19) / 6
+        a = span / 6
         levels = (-3*a, -a, a, 3*a)
         options = [tuple(range(n)), *combinations(range(n), 3)]
         stages = [options] * 3
