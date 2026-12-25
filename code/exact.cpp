@@ -258,9 +258,10 @@ int sequential(State& s,const Domain& d,const int *v,int prefix,int b,bool rnd,m
     return mask;
 }
 }
-extern "C" int survey(int people,int q,int S,int L,int U,int C,int batch,int h,
+extern "C" int survey_with_trace(int people,int q,int S,int L,int U,int C,int batch,int h,
                       const int* sets,const uint8_t* answers,const uint64_t* seeds,
-                      int *W,long long* out,double* estimates){
+                      int *W,long long* out,double* estimates,
+                      int *questions, double *scores){
     try{
         if(q<1||q>6||batch<1)return 9;
         const Domain& d=domain(q,L,U);
@@ -287,6 +288,13 @@ extern "C" int survey(int people,int q,int S,int L,int U,int C,int batch,int h,
                 prefix|=mask;
                 for(int a=mask;a;a&=a-1){
                     auto e=edges[bit(a)];int i=v[e.i],j=v[e.j];
+                    // Observe the already chosen pair and pre-response estimates.
+                    if (questions) {
+                        questions[2*s.t]=i;
+                        questions[2*s.t+1]=j;
+                    }
+                    if (scores && C!=2 && s.sw>=0)
+                        copy(s.beta.begin(),s.beta.end(),scores+N*s.t);
                     s.add(i,j,answers[(t*N+i)*N+j]);
                 }
                 s.updates++;
@@ -304,6 +312,12 @@ extern "C" int survey(int people,int q,int S,int L,int U,int C,int batch,int h,
         out[5]=s.evaluations;out[6]=d.finals.size();estimates[N]=s.maxgrad;
         return 0;
     }catch(...){return 1;}
+}
+extern "C" int survey(int people,int q,int S,int L,int U,int C,int batch,int h,
+                      const int* sets,const uint8_t* answers,const uint64_t* seeds,
+                      int *W,long long* out,double* estimates){
+    return survey_with_trace(people,q,S,L,U,C,batch,h,sets,answers,seeds,
+                             W,out,estimates,nullptr,nullptr);
 }
 extern "C" double check_gain(int rule,int mask,double* beta,double* covariance){
     State s(nullptr);int v[5]={0,1,2,3,4};

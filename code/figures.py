@@ -60,10 +60,10 @@ def graph():
         if j==0:rect(168,y-13,109,26,'mist')
         if j==1:rect(321,y-13,129,26,'mist')
         node(190,y,a,c1,bold=True,size=10)
-        node(246,y,'$'+sp.latex(v([a])).replace('frac','dfrac')+'$',c1)
+        node(246,y,format(float(v([a])),'.3f'),c1)
         line(282,y,313,y,'slate',.8,',->')
         node(360,y,a+' + '+b,c2,bold=True,size=10)
-        node(421,y,'$'+sp.latex(v([a,b])).replace('frac','dfrac')+'$',c2)
+        node(421,y,format(float(v([a,b])),'.3f'),c2)
     finish('fig01_choices')
 def profile():
     start(160)
@@ -91,7 +91,7 @@ def profile():
     finish('fig02_ranks')
 def interaction():
     start(146)
-    for j,(label,kind,lo,hi) in enumerate([('(가) 대상 10개','small',1.32,1.35),('(나) 대상 50개','factor',6.66,6.75)]):
+    for j,(label,kind,lo,hi) in enumerate([('(가) 제품 10개','small',1.32,1.35),('(나) 제품 50개','factor',6.66,6.75)]):
         m=[r for r in rows(kind+'_scope') if r['metric']=='mae' and r['term'] in ('L0','L1')]
         a=j*234
         node(a+4,136,label,'ink','west',True,10)
@@ -106,25 +106,25 @@ def interaction():
             col=['slate','sea'][k]
             line(x,p,u,q,col,1.5,',dashed' if not k else '')
             for w,y in [(x,p),(u,q)]:mark(w,y,col,3.3,k)
-            node(x-5,p+(9 if k else -10),['하한 없음','하한 적용'][k],col,'west',True,8)
+            node(x-5,p+(9 if k else -10),['최소 횟수 없음','최소 2회'][k],col,'west',True,8)
             if j or k==1:
                 node(u+6,q+([0,0][k] if j else 8),format(float(z['estimate']),'+.4f'),col,'west',True,8.5)
             else:node(u+6,q-7,format(float(z['estimate']),'+.4f'),col,'west',True,8.5)
-        node(a+56,8,'현재 묶음','ink')
-        node(a+152,8,'남은 질문 전체','ink')
+        node(a+56,8,'지금 물을 쌍만','ink')
+        node(a+152,8,'남은 질문까지','ink')
     finish('fig03_interaction')
 
 def switch():
     df=rows('switch_means')
     start(141)
-    node(4,130,'승패를 한 번이라도 배정에 반영한 조사 수','ink','west',True,10)
-    node(450,130,'각 칸의 분모는 256회','slate','east',False,8.5)
+    node(4,130,'A 기준으로 한 번 이상 질문을 고른 조사 수','ink','west',True,10)
+    node(450,130,'각 조건에서 총 256회 조사','slate','east',False,8.5)
     for j,head in enumerate(['연결 직후','최소 5회','최소 10회','최소 15회']):
         node(136+89*j,105,head,'ink',bold=True)
     node(45,105,'편중도','slate')
     for i,group in enumerate((0,.5,1)):
         y=78-30*i
-        node(45,y,fr'$\gamma = {group}$',bold=True,size=10)
+        node(48,y,fr'$\gamma_{{\mathrm{{testers}}}} = {group}$',bold=True,size=10)
         for j,h in enumerate((0,5,10,15)):
             z=next(r for r in df if int(r['h'])==h and float(r['gamma'])==group)
             n=round(float(z['active'])*256)
@@ -137,20 +137,20 @@ def response():
     dt={(int(v['b']),int(v['h'])):v for v in grid}
     start(171)
     node(4,160,'반응표면이 예측한 순위 오차(등)','ink','west',True,10)
-    node(446,160,'진한 색일수록 오차가 작음','slate','east',False,8.7)
+    node(446,160,'진한 색일수록 작은 오차 · 전체 차이 '+format(max(float(v['predicted']) for v in grid)-min(float(v['predicted']) for v in grid),'.4f')+'등','slate','east',False,8.7)
     for i in range(5):
         y=135-23*i
         node(45,y,'$b='+str(i+1)+'$','ink','east',True,9.5)
         for j in range(11):
             r=dt[i+1,j+5]
             v=float(r['predicted']);x=73+j*35
-            t=min(100,max(4,4+round((6.89-v)*1040)))
+            t=12+round(72*(max(float(row['predicted']) for row in grid)-v)/(max(float(row['predicted']) for row in grid)-min(float(row['predicted']) for row in grid) or 1))
             rect(x-17,y-11,34,22,'sea!'+str(t))
             node(x,y,format(v,'.3f'),'white' if t>57 else 'ink',bold=bool(r['observed']),size=8.3)
             if r['observed']:
                 g.append(fr'\draw[draw=ink,line width=0.9pt] ({x-16.4},{y-10.3}) rectangle ({x+16.4},{y+10.3});')
     for j in range(11):node(73+j*35,25,j+5,'ink',bold=j in (0,5,10))
-    node(245,8,'승패 반영을 시작하는 최소 노출 횟수 '+r'$h$','ink',size=9)
+    node(245,8,'A 기준을 쓰기 전에 제품마다 채워야 할 최소 횟수 '+r'$\theta_{\mathrm{exp}}$','ink',size=9)
     finish('fig06_surface')
 def resources():
     start(162)
@@ -221,5 +221,55 @@ def calibration():
                 line(a,b,a+.56*dx,b+.56*dy,'rust',.6)
                 node(a+dx,b+dy,str(r['id'])+'번','rust',bold=True,size=8.3)
     finish('fig07_survey')
+
+def exposure():
+    table={(z['group'],z['rule']):z for z in rows('exposure_summary') if z['analysis']=='fixed'}
+    start(120)
+    node(4,110,'제품을 아는 사람 중 실제로 비교한 비율',anchor='west',bold=True,size=10)
+    for x,name,col in [(321,'무작위','slate'),(395,'D 기준','rust')]:
+        rect(x,106,11,7,col)
+        node(x+16,110,name,col,'west',True)
+    for tick in (0,25,50,75,100):
+        x=115+tick*3.06
+        line(x,20,x,98)
+        node(x,10,str(tick)+r'\%','slate',size=8)
+    for group, label, y in [('top10','처음 표시한 10개',80),('other40','나머지 40개',40)]:
+        node(103,y,label,'ink','east',True,9.2)
+        for rule,offset,col in [('random',7,'slate'),('D',-7,'rust')]:
+            row=table[group,rule]
+            pct=100*int(row['selected'])/int(row['eligible'])
+            rect(115,y+offset-4.5,3.06*pct,9,col)
+            node(120+3.06*pct,y+offset,format(pct,'.2f')+r'\%',col,'west',True,8.5)
+    finish('fig04b_exposure')
+
+def batch():
+    data={(int(z['h']),int(z['b'])):z for z in rows('verify_means')}
+    start(131)
+    node(3,120,'모형을 적합한 횟수',anchor='west',bold=True,size=10)
+    node(262,120,'평균 순위 오차(등)',anchor='west',bold=True,size=10)
+    for x,name,col in [(361,'1쌍씩','slate'),(409,'5쌍씩','sea')]:
+        mark(x,120,col,3.2,int(col=='sea'))
+        node(x+6,120,name,col,'west',True,8.3)
+    line(243,4,243,114)
+    for t in range(5):
+        x=66+t*38
+        line(x,19,x,106)
+        node(x,10,t*100,'slate',size=8)
+        x=265+t*42
+        line(x,19,x,106)
+        node(x,10,format(6.7+t*.05,'.2f'),'slate',size=8)
+    for h,label,y in [(0,'연결 직후',83),(5,'최소 5회',40)]:
+        node(57,y,label,'ink','east',True,8.9)
+        for b,offset,col in [(1,9,'slate'),(5,-9,'sea')]:
+            z=data[h,b];fits=float(z['fits']);mae=float(z['mae'])
+            rect(66,y+offset-5,.38*fits,10,col)
+            node(70+.38*fits,y+offset,format(fits,'.2f'),col,'west',True,8)
+            x=265+(mae-6.7)*840
+            mark(x,y+offset,col,3.5,int(b==5))
+            node(x+6,y+offset,format(mae,'.4f'),col,'west',True,8.6)
+    finish('fig06b_batch')
+
 if __name__=='__main__':
-    graph();profile();interaction();resources();switch();response();calibration()
+    graph();profile();interaction();resources();switch();response();calibration();batch()
+    if (ROOT/'results/exposure_summary.csv').exists():
+        exposure()
