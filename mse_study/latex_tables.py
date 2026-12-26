@@ -95,17 +95,30 @@ def overall(out, name="exp4", file="overall"):
         q = [r for r in rows if r["policy"] == p]
         ex = np.array([r["excess"] for r in q])
         sig = lambda f: "--" if p == "완전 무작위" else str(sum(f(r) for r in q))
-        text.append(f"{p} & {sum(r['best'] for r in q):.0f} & {sum(r['tied'] for r in q):.0f} & {ex.mean():.1f} & {np.quantile(ex, .9):.1f} & {ex.max():.1f} & {sig(lambda r: r['vs_random_hi'] < 0)} & {sig(lambda r: r['vs_random_lo'] > 0)}" + r"\\")
+        text.append(f"{p} & {sum(r['best'] for r in q):.0f} & {sum(r['tied'] for r in q):.0f} & {np.nanmean(ex):.1f} & {np.nanmedian(ex):.1f} & {np.nanquantile(ex, .9):.1f} & {np.nanmax(ex):,.0f} & {sig(lambda r: r['vs_random_hi'] < 0)} & {sig(lambda r: r['vs_random_lo'] > 0)}" + r"\\")
+    (out / f"{file}.tex").write_text("\n".join(text))
+
+
+def byexpo(out, name="exp4", file="byexpo"):
+    """Mean and largest excess by the mean exposure per item."""
+    rows = {(r["env"], r["policy"]): r for r in rows4(name)}
+    E = sorted({e for e, _ in rows}); text = []
+    x = np.array([2 * rows[e, "노출 균형"]["pairs"] / rows[e, "노출 균형"]["n"] for e in E])
+    for u, v, lab in ((0, 10, "10회 미만"), (10, 20, "10--20회"), (20, 40, "20--40회"), (40, 80, "40--80회"), (80, 160, "80--160회"), (160, 1e9, "160회 이상")):
+        s = (x >= u) & (x < v)
+        ex = {p: np.array([rows[e, p]["excess"] for e in E])[s] for p in SHOW}
+        m = {p: np.nanmean(q) for p, q in ex.items()}
+        text.append(f"{lab} & {s.sum()} & " + " & ".join((r"\textbf{%s}" if m[p] == min(m.values()) else "%s") % f"{m[p]:,.1f}" + f" ({np.nanmax(ex[p]):,.0f})" for p in SHOW) + r"\\" + (r"\midrule" if v == 40 else ""))
     (out / f"{file}.tex").write_text("\n".join(text))
 
 
 def guide(out):
-    rows = rows4()
+    rows = [r for r in rows4() if 2 * r["pairs"] / r["n"] >= 40]
     text = []
     for g, gl in ((0, "없음"), (1, "있음")):
         for k, lab in (("narrow", "좁음 (약 2)"), ("log19", r"$\log19\approx2.9$"), ("wide", "넓음 (3--5)")):
             q = {p: np.array([r["excess"] for r in rows if r["policy"] == p and r["gamma"] == g and r["range"] == k]) for p in POL}
-            m = {p: v.mean() for p, v in q.items()}
+            m = {p: np.nanmean(v) for p, v in q.items()}
             b = min(m.values())
             text.append((gl if k == "narrow" else "") + f" & {lab} & {len(q['완전 무작위'])} & " + " & ".join((r"\textbf{%.1f}" if m[p] == b else "%.1f") % m[p] for p in SHOW) + r"\\" + (r"\midrule" if g == 0 and k == "wide" else ""))
     (out / "guide.tex").write_text("\n".join(text))
@@ -115,13 +128,13 @@ def limits(out):
     """Mean excess by how strict the exposure limits are and by the number of known items."""
     rows = rows4(); text = []
     for k, lab in ((0, "없음"), (3, r"느슨함 ($\pm2$)"), (2, r"느슨함 ($\pm1$)"), (1, "엄격함")):
-        m = {p: np.mean([r["excess"] for r in rows if r["policy"] == p for z in ("lower", "upper") if r[z] == k]) for p in POL}
+        m = {p: np.nanmean([r["excess"] for r in rows if r["policy"] == p for z in ("lower", "upper") if r[z] == k]) for p in POL}
         text.append(("노출 제약" if k == 0 else "") + f" & {lab} & " + " & ".join((r"\textbf{%.1f}" if m[p] == min(m.values()) else "%.1f") % m[p] for p in SHOW) + r"\\" + (r"\midrule" if k == 1 else ""))
     for k, lab in ((5, "5개"), (10, "10개"), (20, "20개"), (40, "40개"), (999, "전부")):
-        m = {p: np.mean([r["excess"] for r in rows if r["policy"] == p and (999 if r["known_all"] else r["size"]) == k]) for p in POL}
+        m = {p: np.nanmean([r["excess"] for r in rows if r["policy"] == p and (999 if r["known_all"] else r["size"]) == k]) for p in POL}
         text.append(("아는 item 수" if k == 5 else "") + f" & {lab} & " + " & ".join((r"\textbf{%.1f}" if m[p] == min(m.values()) else "%.1f") % m[p] for p in SHOW) + r"\\" + (r"\midrule" if k == 999 else ""))
     for k in (0, .5, 1, 1.5):
-        m = {p: np.mean([r["excess"] for r in rows if r["policy"] == p and r["sigma"] == k and not r["known_all"]]) for p in POL}
+        m = {p: np.nanmean([r["excess"] for r in rows if r["policy"] == p and r["sigma"] == k and not r["known_all"]]) for p in POL}
         text.append((r"크기 차이 $\sigma_{\mathrm{testers}}$" if k == 0 else "") + f" & {k:g} & " + " & ".join((r"\textbf{%.1f}" if m[p] == min(m.values()) else "%.1f") % m[p] for p in SHOW) + r"\\")
     (out / "limits.tex").write_text("\n".join(text))
 
@@ -188,7 +201,7 @@ def every(out):
         others = " ".join(short[x["policy"]] for x in q if x["tied"] and not x["best"]) or "--"
         rng = {"log19": r"$\log19$", "wide": "넓음", "narrow": "좁음"}[r["range"]]
         void = r["known_all"]
-        text.append(f"{r['n']:.0f} & {r['K']:.0f} & {r['M']:.0f} & {lim[int(r['lower'])]} & {lim[int(r['upper'])]} & {'전부' if void else '%d' % r['size']} & {'--' if void else '%.1f' % r['sigma']} & {'--' if void else '%d' % r['gamma']} & {'정규' if r['dist'] == 'normal' else '균등'} & {rng} & {q[0]['mse']:.4f} & {b['mse']:.4f} & {b['policy']} & {others}" + r"\\")
+        text.append(f"{r['n']:.0f} & {r['K']:.0f} & {r['M']:.0f} & {lim[int(r['lower'])]} & {lim[int(r['upper'])]} & {'전부' if void else '%d' % r['size']} & {'--' if void else '%.1f' % r['sigma']} & {'--' if void else '%d' % r['gamma']} & {'정규' if r['dist'] == 'normal' else '균등'} & {rng} & {'--' if np.isnan(q[0]['mse']) else '%.4f' % q[0]['mse']} & {b['mse']:.4f} & {b['policy']} & {others}" + r"\\")
     (out / "every.tex").write_text("\n".join(text))
 
 
@@ -196,8 +209,8 @@ def metrics(out):
     rows = rows4(); text = []
     for p in SHOW:
         q = [r for r in rows if r["policy"] == p]; b = {r["env"]: r for r in rows if r["policy"] == "완전 무작위"}
-        rel = lambda k: 100 * (np.mean([r[k] / b[r["env"]][k] for r in q]) - 1)
-        text.append(f"{p} & ${rel('mse'):+.1f}$ & ${rel('rmse'):+.1f}$ & ${rel('mae'):+.1f}$ & {100 * np.mean([r['top10'] for r in q if r['n'] >= 30]):.1f} & {np.mean([r['slope'] for r in q]):.3f} & ${rel('mse_adj'):+.1f}$ & {np.mean([r['fits'] for r in q if r['n'] == 50 and r['K'] == 100]):,.0f}" + r"\\")
+        rel = lambda k: 100 * (np.exp(np.nanmean([np.log(r[k] / b[r["env"]][k]) for r in q if np.isfinite(b[r["env"]]["mse"])])) - 1)
+        text.append(f"{p} & ${rel('mse'):+.1f}$ & ${rel('rmse'):+.1f}$ & ${rel('mae'):+.1f}$ & {100 * np.nanmean([r['top10'] for r in q if r['n'] >= 30]):.1f} & {np.nanmean([r['slope'] for r in q]):.3f} & ${rel('mse_adj'):+.1f}$ & {np.nanmean([r['fits'] for r in q if r['n'] == 50 and r['K'] == 100]):,.0f}" + r"\\")
     (out / "metrics.tex").write_text("\n".join(text))
 
 
@@ -233,7 +246,7 @@ def case(out):
 
 if __name__ == "__main__":
     out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
-    for f in sys.argv[2:] or ["screen", "scope", "stage1", "reach", "thresholds", "case", "rangetab", "overall", "guide", "limits", "knowntab", "budget", "every", "cells", "metrics"]:
+    for f in sys.argv[2:] or ["screen", "scope", "stage1", "reach", "thresholds", "case", "rangetab", "overall", "byexpo", "guide", "limits", "knowntab", "budget", "every", "cells", "metrics"]:
         globals()[f](out)
     if (ROOT / "exp5_table.csv").exists() and len(sys.argv) == 2:
         overall(out, "exp5", "fresh")

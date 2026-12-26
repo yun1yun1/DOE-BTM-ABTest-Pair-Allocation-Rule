@@ -21,24 +21,22 @@ def claim(text, value, target, tol):
 
 
 z = np.genfromtxt(ROOT / "exp0_connect.csv", delimiter=",", names=True)
+z = z[z["limit"] == 1]
 s = z["K"] == 10
-claim("K=10 connectable %", 100 * z["p_possible"][s].mean(), 69, .5)
-claim("K=10 skew connectable %", 100 * z["p_possible"][s & (z["gamma"] == 1)].mean(), 47, .5)
+claim("10 testers: connectable %, no skew", 100 * z["p_possible"][s & (z["gamma"] == 0)].mean(), 50, .5)
+claim("10 testers: connectable %, skew", 100 * z["p_possible"][s & (z["gamma"] == 1)].mean(), 28, .5)
+s = (z["K"] == 100) & (z["gamma"] == 0) & (z["size"] == 5)
+claim("100 testers knowing 5 items: not connected %", 100 * (1 - z["p_connect"][s].mean()), 11, .5)
 s = z["K"] <= 50
-claim("missed by connect-first %p", 100 * (z["p_possible"] - z["p_connect"])[s].mean(), 2.3, .05)
-claim("missed by random %p", 100 * (z["p_possible"] - z["p_random"])[s].mean(), 10.2, .05)
-cells = [(n, K, M) for n in (10, 30, 50, 100) for K in (10, 50, 100, 300) for M in (10, 20, 30)]
-low = lambda c, k: z[k][(z["n"] == c[0]) & (z["K"] == c[1]) & (z["M"] == c[2])].min()
-claim("cells >=90% connect", sum(low(c, "p_connect") >= .9 for c in cells), 30, 0)
-claim("cells >=90% random", sum(low(c, "p_random") >= .9 for c in cells), 24, 0)
-used = [c for c in cells if (c[0], c[1]) in ((10, 50), (10, 100), (10, 300), (30, 100), (30, 300), (50, 100), (50, 300), (100, 300))]
-claim("lowest connect-first in the 24 cells %", 100 * min(low(c, "p_connect") for c in used), 96, .5)
-s = (z["K"] >= 50) & (z["gamma"] == 0)
-claim("K>=50, no skew, lowest connection %", 100 * z["p_connect"][s].min(), 100, 1)
+for k in ("connect", "count", "join"):
+    claim(f"missed by {k} %p", 100 * (z["p_possible"] - z["p_" + k])[s].mean(), 1.8, .1)
+    claim(f"missed by {k} %p, M=10", 100 * (z["p_possible"] - z["p_" + k])[s & (z["M"] == 10)].mean(), 3.2, .06)
+claim("missed by random %p", 100 * (z["p_possible"] - z["p_random"])[s].mean(), 4.3, .05)
+claim("missed by random %p, M=10", 100 * (z["p_possible"] - z["p_random"])[s & (z["M"] == 10)].mean(), 8.8, .05)
 th = json.loads((ROOT / "exp0_thresholds.json").read_text())["connected"]
 claim("median connection base", th[0]["median_t"], 212, 0); claim("median testers", th[0]["median_testers"], 7, 0); claim("median connection skew", th[1]["median_t"], 440, 0)
 
-E1 = ["L1U1", "L0U0", "L1U0", "L0U1", "skew", "free_span", "M10", "n30M20"]
+E1 = ["L1U1", "L0U0", "L1U0", "L0U1", "loose1", "loose2", "known10", "skew", "free_span", "M10", "n30M20"]
 R = {e: Result("exp1", e) for e in E1}
 ix = {(p.stage1, p.trigger, p.rule, p.scope, p.batch): i for i, p in enumerate(R["L1U1"].policies)}
 rnd = [i for i, p in enumerate(R["L1U1"].policies) if p.stage1 == "random"][0]
@@ -64,6 +62,12 @@ claim("limits on random", c["mean"], -.002, .0005); claim("random interval cover
 sc = {e: R[e].col("mse")[:, I("A")] - R[e].col("mse")[:, I("A", sc="batch")] for e in ("L0U0", "L1U1")}
 claim("scope A none", paired(sc["L0U0"])["mean"], -.0029, .00005)
 c = paired(sc["L1U1"] - sc["L0U0"]); claim("scope x limits", c["mean"], .0041, .00005); claim("lo", c["lo"], .0004, .00005); claim("hi", c["hi"], .0078, .00005)
+for e, v in (("L0U0", .085), ("loose2", .086), ("loose1", .082), ("L1U1", .064)):
+    claim(f"D-optimal, limits {e}", m[e][I("D")], v, .0005)
+claim("A over random, 10 known items %", 100 * (m["known10"][I("A")] / m["known10"][rnd] - 1), 5, .6)
+claim("D: planning ahead worse in all six limit settings", sum(m[e][I("D")] > m[e][I("D", sc="batch")] for e in E1[:6]), 6, 0)
+for e, v in (("loose2", -.0054), ("loose1", .0002), ("L1U1", .0012)):
+    claim(f"scope A {e}", paired(R[e].col("mse")[:, I("A")] - R[e].col("mse")[:, I("A", sc="batch")])["mean"], v, .00005)
 claim("D batch M10", m["M10"][I("D", sc="batch")], .416, .0005); claim("D all M10", m["M10"][I("D")], .516, .0006)
 worst = max(abs(100 * (m[e][I(q, b=b)] - m[e][I(q)]) / m[e][rnd]) for e in E1 for q in ("conn", "v") for b in (5, 0))
 claim("batch size effect conn,v stays within 5%", float(worst <= 5), 1, 0)
@@ -71,40 +75,48 @@ claim("fits b=1", R["L1U1"].mean("fits")[I("conn")], 2730, 3); claim("fits all",
 
 X = {e: Result("exp3", e) for e in ("L1U1", "skew", "free_span", "M10")}
 P = X["L1U1"].policies
-grp = lambda q, t, lev: [i for s1 in ("connect", "exposure", "random") for i in [[k for k, p in enumerate(P[:-1]) if p.rule == q and p.stage1 == s1 and p.trigger == t][lev]]]
+grp = lambda q, t, lev: [i for s1 in ("connect",) for i in [[k for k, p in enumerate(P[:-1]) if p.rule == q and p.stage1 == s1 and p.trigger == t][lev]]]
 rel = lambda e, ii: X[e].mean()[ii].mean() / X[e].mean()[-1]
-claim("A immediate", rel("L1U1", grp("A", "connected", 0)), 1.32, .006); claim("A half", rel("L1U1", grp("A", "testers", 2)), 1.13, .006); claim("A last quarter", rel("L1U1", grp("A", "A", 2)), 1.05, .006)
-claim("A never switched M10", rel("M10", grp("A", "A", 2)), .957, .0006)
-for e, a, b in (("L1U1", 1.01, 1.05), ("M10", .91, .96)):
+claim("A immediate", rel("L1U1", grp("A", "connected", 0)), 1.32, .006); claim("A half", rel("L1U1", grp("A", "testers", 2)), 1.13, .006); claim("A last quarter", rel("L1U1", grp("A", "A", 2)), 1.06, .006)
+claim("A never switched M10", rel("M10", grp("A", "A", 2)), .918, .0006)
+for e, a, b in (("L1U1", .97, 1.05), ("M10", .88, .95)):
     v = [rel(e, grp("conn", t, k)) for t, n in (("connected", 1), ("exp", 3), ("testers", 3), ("A", 3), ("v", 3), ("D", 3), ("conn", 3), ("w", 3)) for k in range(n)]
     claim(f"conn range low {e}", min(v), a, .005); claim(f"conn range high {e}", max(v), b, .005)
 i0, i1 = [next(i for i, p in enumerate(P) if p.rule == "A" and p.stage1 == "connect" and p.trigger == t and p.theta == x) for t, x in (("connected", 0), ("testers", 50))]
 d0, d1 = [X[e].col("mse")[:, i1] - X[e].col("mse")[:, i0] for e in ("L1U1", "skew")]
 claim("wait gain g0", paired(d0)["mean"], -.0074, .00005); claim("wait gain g1", paired(d1)["mean"], -.0023, .00005)
 c = paired(d1 - d0); claim("diff", c["mean"], .0051, .00005); claim("lo", c["lo"], .0011, .00005); claim("hi", c["hi"], .0090, .00005)
-for e, q, v, tol in (("skew", "conn", 9, .6), ("skew", "v", 9, .6), ("skew", "A", 9, .6), ("M10", "conn", 7, .5), ("M10", "v", 5, .5)):
-    a, b = [[i for i, p in enumerate(P[:-1]) if p.rule == q and p.stage1 == s1] for s1 in ("random", "connect")]
-    claim(f"random Stage 1 {e} {q} %", 100 * np.nanmean(X[e].col("mse")[:, a] - X[e].col("mse")[:, b]) / X[e].mean()[-1], v, tol)
+for e in ("L1U1", "skew", "free_span", "M10"):
+    x = Result("exp3b", e); b = X[e].mean()[-1]
+    for q in ("conn", "v", "A"):
+        i = [k for k, p in enumerate(P) if p.stage1 == "connect" and p.rule == q]
+        d = {s1: paired(np.nanmean(x.col("mse")[:, [k for k, p in enumerate(x.policies) if p.stage1 == s1 and p.rule == q]], 1) - np.nanmean(X[e].col("mse")[:len(x.data), i], 1)) for s1 in ("count", "join")}
+        claim(f"count = exposure {e} {q}: interval covers 0", float(d["count"]["lo"] < 0 < d["count"]["hi"]), 1, 0)
+        if e == "skew":
+            claim(f"join - exposure {q} %", 100 * d["join"]["mean"] / b, 7, 1.5)
 
-T = table4(); pol = lambda p: [r for r in T if r["policy"] == p]
-avg = lambda p, f: np.mean([r["vs_random"] for r in pol(p) if f(r)])
-claim("skew: exposure %", avg("노출 균형", lambda r: r["gamma"] == 1), -21, .5); claim("skew: v %", avg("차이 분산", lambda r: r["gamma"] == 1), -21, .5)
-claim("largest |mean| without skew (4 policies)", max(abs(avg(p, lambda r: r["gamma"] == 0)) for p in ("연결 강도", "차이 분산", "노출 균형", "늦은 A")), 1.5, .5)
-claim("skew n10", avg("노출 균형", lambda r: r["gamma"] == 1 and r["n"] == 10), -8, .5); claim("skew n100", avg("노출 균형", lambda r: r["gamma"] == 1 and r["n"] == 100), -34, .5)
-claim("A n100 no skew", avg("기본안(A)", lambda r: r["gamma"] == 0 and r["n"] == 100), 92, .5); claim("A M10", avg("기본안(A)", lambda r: r["M"] == 10), 26, .5)
-for n, v in ((10, -4.6), (30, -6.1), (50, 21.1), (100, 66.6)):
-    claim(f"A n{n}", avg("기본안(A)", lambda r: r["n"] == n), v, .05)
-k = [r["mse"] * 2 * r["pairs"] / r["n"] for r in pol("노출 균형") if r["env"].endswith("base")]
-claim("rule min", min(k), 4.3, .05); claim("rule max", max(k), 5.1, .05); claim("rule mean", np.mean(k), 4.8, .05)
-q = [r["mse"] for r in pol("노출 균형") if r["env"].endswith("base")]; claim("mse min", min(q), .009, .0005); claim("mse max", max(q), .127, .0005)
+T = table4()
+claim("conditions", len({r["env"] for r in T}), 192, 0)
 w = []
 for r in range(200):
     b = world(Env(), 1, r)[0]; p = 1 / (1 + np.exp(b[None] - b[:, None])); w.append((p * (1 - p))[~np.eye(50, dtype=bool)].mean())
 claim("mean information per comparison", np.mean(w), .21, .01)
 for n, d, v in ((50, "normal", 4.5), (50, "uniform", 1.9)):
     claim(f"span {d}", np.mean([np.ptp(world(Env(n=n, K=10, dist=d, span=0.), 1, i)[0]) for i in range(2000)]), v, .06)
-for r, v in zip(json.loads((ROOT / "exp5_table.json").read_text()), (-18, 2, -56, -5, -28, -12, -2, -2, -53, -66)):
+names = [p for p in ("완전 무작위", "즉시 A-최적", "연결 강도", "차이 분산", "노출 균형", "지연 A-최적")]
+for r, v in zip(json.loads((ROOT / "exp5_fresh.json").read_text()), ((-15, 35, 42), (-20, 36, 36), (None, None, 42), (-1.5, 26, 54), (-11, 41, 54), (None, None, 54))):
+    if v[0] is not None:
+        claim(f"fresh {r['side']} {r['a']}-{r['b']} %", r["change"], v[0], .55 if v[0] != -1.5 else .05); claim("  conditions better", r["wins"], v[1], 0)
+    claim("  conditions", r["n"], v[2], 0)
+F5 = table4("exp5"); expo5 = {r["env"]: 2 * r["pairs"] / r["n"] for r in F5 if r["policy"] == "노출 균형"}
+for p, hi, mean, top in (("차이 분산", False, .7, 10), ("노출 균형", True, 3.9, None), ("차이 분산", True, 5.6, None)):
+    x = np.array([r["excess"] for r in F5 if r["policy"] == p and (expo5[r["env"]] >= 40) == hi])
+    claim(f"fresh excess {p}", x.mean(), mean, .06)
+    if top: claim("  max", x.max(), top, .5)
+for r, v in zip(json.loads((ROOT / "exp5_contrasts.json").read_text()), (-21, -2.1, -57, -8, -74, -4, -7, -61, -20, 5)):
     claim(f"confirm {r['env']} {r['a']}-{r['b']} %", 100 * r["mean"] / r["mb"], v, .55)
+x = Result("size", "n100_M10_10").mean(common=True); claim("n=100, K=300, 10 known: A / random", x[1] / x[0], 1.51, .006)
+
 _, b = bias()
 claim("bias share M30 %", 100 * b[0][1][1][1] / b[0][1][2][1], 10, .5); claim("bias share M10 %", 100 * b[1][1][1][1] / b[1][1][2][1], 24, .5)
 claim("var A M10", b[1][1][0][1], .204, .0005); claim("var random M10", b[1][1][0][0], .127, .0005)
@@ -113,10 +125,11 @@ x = c[20].contrast(6, 0); claim("case exposure-base", x["mean"], -.031, .0005); 
 for M, v in ((20, -.0088), (25, -.0037)):
     claim(f"case wait M{M}", c[M].contrast(1, 0)["mean"], v, .00005)
 k = [p.stage1 for p in c[20].policies].index("random"); claim("case exposure-random M20", c[20].contrast(6, k)["mean"], .0025, .00005)
-n = sum(int(np.prod(Result(f, g.stem).data.shape[:2])) for f in ("exp1", "exp3", "exp4", "exp5", "case") for g in (ROOT / f).glob("*.npz")) + 6 * 400 * 6
-claim("complete surveys (10,000)", n / 1e4, 25, .5)
-bad_status = sum(int((Result(f, g.stem).data[:, :, 0] >= 2).sum()) for f in ("exp1", "exp3", "exp4", "exp5", "case") for g in (ROOT / f).glob("*.npz")); claim("allocation or numeric failures", bad_status, 0, 0)
-claim("undecided completions", sum(np.nansum(Result(f, g.stem).data[:, :, C["unresolved"]]) for f in ("exp1", "exp3", "exp4", "exp5", "case") for g in (ROOT / f).glob("*.npz")), 0, 0)
+FOLDERS = ("exp1", "exp3", "exp3b", "exp4", "exp5", "exp5c", "size", "case")
+files = [(f, g.stem) for f in FOLDERS for g in (ROOT / f).glob("*.npz")]
+print("complete surveys:", sum(int(np.prod(Result(f, g).data.shape[:2])) for f, g in files) + 6 * 400 * 6)
+claim("allocation or numeric failures", sum(int((Result(f, g).data[:, :, 0] >= 2).sum()) for f, g in files), 0, 0)
+claim("undecided completions", sum(np.nansum(Result(f, g).data[:, :, C["unresolved"]]) for f, g in files), 0, 0)
 # theory: constraints, batches and share of non-optimal choices
 rows = [r for r in csv.DictReader(open(ROOT / "expT.csv")) if r["study"] == "T2"]
 t2 = lambda rule, col, strict="1", batch="1", span=2.944: next(

@@ -102,7 +102,7 @@ def spread(out):
     fig, a = plt.subplots(figsize=(6.5, 2.5))
     lim = (-60, 200)
     for y, p in enumerate(names):
-        v = np.array([r["vs_random"] for r in rows if r["policy"] == p]); c = np.clip(v, *lim)
+        v = np.array([r["vs_random"] for r in rows if r["policy"] == p and np.isfinite(r["vs_random"])]); c = np.clip(v, *lim)
         a.scatter(c, y + rng.uniform(-.24, .24, len(v)), s=9, color=PCOL[p], alpha=.55, lw=0)
         a.plot([np.median(v)] * 2, [y - .36, y + .36], color=INK, lw=1.6)
         a.text(np.median(v) + 1.5, y + .37, f"중앙값 {np.median(v):+.1f}%", fontsize=7, va="bottom")
@@ -123,10 +123,11 @@ def factors(out):
               ("노출 하한", "lower", [(1, "내림"), (2, "내림−1"), (3, "내림−2"), (0, "없음")]), ("노출 상한", "upper", [(1, "올림"), (2, "올림+1"), (3, "올림+2"), (0, "없음")])]
     for r in rows:
         r["known"] = 999 if r["known_all"] else r["size"]
+    base = {r["env"]: r["mse"] for r in rows if r["policy"] == "완전 무작위"}
     fig, a = plt.subplots(figsize=(6.5, 6.6)); y = 0; ticks = []
     for g, k, lv in groups:
         for v, lab in lv:
-            xs = [np.mean([r["vs_random"] for r in rows if r["policy"] == p and r[k] == v]) for p in names]
+            xs = [100 * (np.exp(np.nanmean([np.log(r["mse"] / base[r["env"]]) for r in rows if r["policy"] == p and r[k] == v])) - 1) for p in names]
             a.plot([min(xs), max(xs)], [y, y], color=GRID, lw=2, zorder=1, solid_capstyle="round")
             for p, x in zip(names, xs):
                 a.scatter(x, y, s=24, color=PCOL[p], edgecolor="white", lw=.7, zorder=3, label=p if y == 0 else None)
@@ -137,6 +138,30 @@ def factors(out):
     a.grid(axis="x", color=GRID, lw=.5); a.set_axisbelow(True); a.set_xlabel("완전 무작위 정책 대비 평균 MSE 변화(%)")
     fig.legend(*a.get_legend_handles_labels(), ncol=4, frameon=False, fontsize=7.5, loc="lower center")
     fig.tight_layout(rect=(0, .03, 1, 1)); fig.savefig(out / "factors.pdf")
+
+
+def exposure(out):
+    """Which of the two leading policies wins, against the mean exposure per item."""
+    rows = {(r["env"], r["policy"]): r for r in table4()}
+    E = sorted({e for e, _ in rows})
+    x = np.array([2 * rows[e, "노출 균형"]["pairs"] / rows[e, "노출 균형"]["n"] for e in E])
+    fig, ax = plt.subplots(1, 2, figsize=(6.9, 2.9))
+    a = ax[0]
+    y = np.array([100 * rows[e, "차이 분산"]["mse"] / rows[e, "노출 균형"]["mse"] for e in E]); n = np.array([rows[e, "노출 균형"]["n"] for e in E])
+    for m, c in zip((10, 30, 50, 100), ("#9ec5f4", "#5c9fe8", "#257de0", "#0f4a92")):
+        a.scatter(x[n == m], y[n == m], s=11, color=c, lw=0, alpha=.85, label=f"item {m}개")
+    a.axhline(100, color=GRAY, lw=.8, ls=(0, (3, 3))); a.axvline(40, color=INK, lw=.8)
+    a.set_title("차이 분산의 MSE (노출 균형 = 100)"); a.legend(frameon=False, fontsize=7, loc="lower right", handletextpad=.2, borderpad=.1)
+    a.text(38, 133, "차이 분산이 유리", ha="right", fontsize=7, color=MUTED); a.text(43, 133, "노출 균형이 유리", fontsize=7, color=MUTED); a.set_ylim(55, 138)
+    b = ax[1]; edges = [0, 10, 20, 40, 80, 160, 1e9]; lab = ["<10", "10–20", "20–40", "40–80", "80–160", "≥160"]
+    for p in ("연결 강도", "차이 분산", "노출 균형", "지연 A-최적", "즉시 A-최적"):
+        ex = np.array([rows[e, p]["excess"] for e in E])
+        b.plot(range(6), [ex[(x >= u) & (x < v)].mean() for u, v in zip(edges, edges[1:])], "-o", color=PCOL[p], lw=1.5, ms=4, mec="white", mew=.6, label=p)
+    b.set_xticks(range(6), lab); b.set_ylim(-2, 72); b.set_title("평균 초과율(%)"); b.axvline(2.5, color=INK, lw=.8); b.legend(frameon=False, fontsize=7, loc="upper right")
+    a.set_xscale("log"); a.set_xticks([3, 10, 40, 160, 640], ["3", "10", "40", "160", "640"]); a.minorticks_off()
+    for q in ax:
+        q.grid(axis="y", color=GRID, lw=.5); q.set_axisbelow(True); q.set_xlabel("item당 평균 노출 횟수")
+    fig.tight_layout(w_pad=1.2); fig.savefig(out / "exposure.pdf")
 
 
 def known(out):
