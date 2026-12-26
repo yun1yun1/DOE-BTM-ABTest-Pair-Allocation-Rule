@@ -2,7 +2,7 @@
 import warnings
 from stats import *
 warnings.filterwarnings("ignore")
-ENVS = ["L0U0", "L1U0", "L0U1", "L1U1", "skew", "free_span", "M10", "n30M20"]
+ENVS = ["L0U0", "L1U0", "L0U1", "L1U1", "loose1", "loose2", "known10", "skew", "free_span", "M10", "n30M20"]
 if __name__ == "__main__":
     R = {n: Result("exp1", n) for n in ENVS}
     P = R["L1U1"].policies
@@ -20,10 +20,10 @@ if __name__ == "__main__":
               "| mae:", " ".join(f"{q}:{mae[ix['connect', 'connected', q, 'all' if q in 'AD' else 'batch', 1]]:.3f}" for q in ("conn", "v", "exp", "random", "A", "D", "w")))
     print("\nRQ1 scope all - batch at b=1, connected; then differences between limits")
     for q in "AD":
-        d = {n: R[n].col("mse")[:, ix["connect", "connected", q, "all", 1]] - R[n].col("mse")[:, ix["connect", "connected", q, "batch", 1]] for n in ENVS[:4]}
-        for n in ENVS[:4]:
+        d = {n: R[n].col("mse")[:, ix["connect", "connected", q, "all", 1]] - R[n].col("mse")[:, ix["connect", "connected", q, "batch", 1]] for n in ENVS[:6]}
+        for n in ENVS[:6]:
             c = paired(d[n]); print(q, n, f"{1000*c['mean']:+.2f} [{1000*c['lo']:+.2f},{1000*c['hi']:+.2f}]e-3")
-        for a, b in (("L1U0", "L0U0"), ("L0U1", "L0U0"), ("L1U1", "L0U0")):
+        for a, b in (("L1U0", "L0U0"), ("L0U1", "L0U0"), ("loose2", "L0U0"), ("loose1", "L0U0"), ("L1U1", "L0U0")):
             c = paired(d[a] - d[b]); print(q, a, "-", b, f"{1000*c['mean']:+.2f} [{1000*c['lo']:+.2f},{1000*c['hi']:+.2f}]e-3")
     print("\nmean effects over envs (percent of random MSE)")
     def eff(a, b):
@@ -38,7 +38,7 @@ if __name__ == "__main__":
         print("wait testers - connected", q, np.round(eff(ix["connect", "testers", q, s, 1], ix["connect", "connected", q, s, 1]), 1))
     print("\nlimits: effect on MSE of random and conn")
     for lab, i in (("random", rnd), ("conn", ix["connect", "connected", "conn", "batch", 1]), ("A", ix["connect", "connected", "A", "all", 1]), ("D", ix["connect", "connected", "D", "all", 1])):
-        for a in ("L1U0", "L0U1", "L1U1"):
+        for a in ("L1U0", "L0U1", "loose2", "loose1", "L1U1"):
             c = paired(R[a].col("mse")[:, i] - R["L0U0"].col("mse")[:, i]); print(lab, a, f"{1000*c['mean']:+.2f} [{1000*c['lo']:+.2f},{1000*c['hi']:+.2f}]", end="  ")
         print()
     print("\nfits, seconds, forced share")

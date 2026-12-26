@@ -131,11 +131,11 @@ def transitions(stage1, K, thresholds):
 
 
 def exp3(workers, reps=100):
-    """The connect-exposure rule on 100 blocks; the two alternatives on the first 60 of the same blocks (folder exp3b)."""
+    """The connect-exposure rule on 100 blocks; the two alternatives on the first 40 of the same blocks (folder exp3b)."""
     th = json.loads((ROOT / "exp0_thresholds.json").read_text())
     rules = json.loads((ROOT / "selected_stage2.json").read_text())
     envs = screen_envs()
-    for folder, stages, k in (("exp3", ("connect", "exposure", "random"), reps), ("exp3b", ("count", "join"), 60)):
+    for folder, stages, k in (("exp3", ("connect", "exposure", "random"), reps), ("exp3b", ("count", "join"), 40)):
         cases = []
         for name in ("L1U1", "skew", "free_span", "M10"):
             env = envs[name]
@@ -168,12 +168,23 @@ def features(env):
     return np.array(x + [a * b for i, a in enumerate(z) for b in z[i + 1:]] + [r * v for r in (n, K, M) for v in z])
 
 
+def levels(env):
+    """Every level of every condition variable and every pair of levels as an indicator, used to balance the design."""
+    m = round(env.share * env.n)
+    groups = [[env.lower == x for x in LIMITS], [env.upper == x for x in LIMITS], [m == x and m < env.n for x in (5, 10, 20, 40)] + [m == env.n],
+              [env.sigma == x for x in SPREADS], [env.gamma == 0, env.gamma > 0], [env.dist == "normal", env.dist != "normal"], [env.span > 0, env.span == 0],
+              [env.n == x for x in ITEMS], [env.K == x for x in TESTERS], [env.M == x for x in QUOTAS]]
+    groups = [np.array(g, float) - 1 / len(g) for g in groups]
+    return np.concatenate(groups + [np.outer(a, b).ravel() for i, a in enumerate(groups) for b in groups[i + 1:]])
+
+
 def baseline(n, K, M):
     return Env(n, K, M, share=base_size(n) / n)
 
 
 def expansion_design(seed=20261227, sweeps=5, exclude=(), per_cell=PER_CELL, with_base=True):
-    """Per resource cell: the baseline condition if reachable, then conditions chosen to maximise log det X'X."""
+    """Per resource cell: the baseline condition if reachable, then conditions that spread all levels and pairs of
+    levels evenly (Bayesian D-optimality with a unit prior on every indicator)."""
     rng = np.random.default_rng(seed)
     pool = reachable()
     cand, fixed = {}, []
@@ -184,12 +195,12 @@ def expansion_design(seed=20261227, sweeps=5, exclude=(), per_cell=PER_CELL, wit
             fixed.append(baseline(*c))
         idx = rng.permutation(len(full))[:600]        # a random subset of each cell keeps the exchange fast
         cand[c] = [full[i] for i in idx]
-    F = {c: np.array([features(e) for e in v]) for c, v in cand.items() if v}
-    base = np.array([features(e) for e in fixed]) if fixed else np.zeros((0, len(features(BASE))))
+    F = {c: np.array([levels(e) for e in v]) for c, v in cand.items() if v}
+    base = np.array([levels(e) for e in fixed]) if fixed else np.zeros((0, len(levels(BASE))))
     has = {c: any((e.n, e.K, e.M) == c for e in fixed) for c in F}
     pick = {c: list(rng.choice(len(F[c]), min(len(F[c]), per_cell - has[c]), replace=False)) for c in F}
     X = np.vstack([base] + [F[c][p] for c, p in pick.items()])
-    P = np.linalg.inv(X.T @ X + 1e-4 * np.eye(X.shape[1]))
+    P = np.linalg.inv(X.T @ X + np.eye(X.shape[1]))
     for _ in range(sweeps):
         changed = 0
         for c, p in pick.items():
@@ -274,7 +285,7 @@ def expsize(workers, reps=150):
 
 # ------------------------------------------------------------------ 5. fresh random numbers, claims fixed in advance
 def fresh_cases():
-    """One condition per resource cell drawn at random from all reachable conditions, none of them used in experiment 4."""
+    """Two conditions per resource cell drawn at random from all reachable conditions, none of them used in experiment 4."""
     f = ROOT / "design5.json"
     if not f.exists():
         rng = np.random.default_rng(5051227)
@@ -284,7 +295,8 @@ def fresh_cases():
             full = [replace(e, lower=a, upper=b) for e in envs for a in LIMITS for b in LIMITS]
             full = [e for e in full if e not in used]
             if full:
-                out[label(full[0], "new")] = asdict(full[rng.integers(len(full))])
+                for k, i in enumerate(rng.choice(len(full), 2, replace=False), 1):
+                    out[label(full[0], f"new{k}")] = asdict(full[i])
         f.write_text(json.dumps(out, indent=0))
     return {k: Env(**{**v, "counts": tuple(v["counts"])}) for k, v in json.loads(f.read_text()).items()}
 

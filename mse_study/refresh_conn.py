@@ -12,7 +12,7 @@ def job(a):
 
 
 if __name__ == "__main__":
-    for folder, name, seed in [("exp1", n, 101) for n in ("M10", "skew", "free_span", "L1U1", "L0U0", "L1U0", "L0U1", "n30M20")] + [("exp3", n, 101) for n in ("M10", "skew", "free_span", "L1U1")]:
+    for folder, name, seed in [(*a.split("/"), 101) for a in sys.argv[2:]]:
         r = Result(folder, name)
         ix = [i for i, p in enumerate(r.policies) if p.rule == "conn" and p.stage1 == "connect"]
         with ProcessPoolExecutor(int(sys.argv[1])) as pool:
