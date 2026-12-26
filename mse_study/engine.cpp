@@ -17,7 +17,9 @@ using std::vector;
 namespace {
 constexpr int NM = 104, ME = 104;      // row stride (multiple of 8)
 constexpr double EPS = 1e-11;
-enum Stage1 { S1_CONNECT, S1_EXPOSURE, S1_RANDOM };
+// Stage 1 joins separate components first and then breaks ties by: exposure, pair count (CONNECT);
+// pair count, exposure (COUNT); chance (JOIN). EXPOSURE and RANDOM never look at components.
+enum Stage1 { S1_CONNECT, S1_EXPOSURE, S1_RANDOM, S1_COUNT, S1_JOIN };
 enum Rule { R_A, R_D, R_V, R_W, R_CONN, R_EXP, R_RANDOM };
 enum Trigger { T_CONNECTED, T_EXP, T_TESTERS, T_A, T_V, T_D, T_CONN, T_W, T_NEVER };
 enum Status { OK, DISCONNECTED, ALLOCATION, NUMERIC };
@@ -49,7 +51,7 @@ struct Rng {                           // sequential stream for one decision
 };
 
 struct Env {
-    int n, K, M; bool lower, upper;
+    int n, K, M; int lower, upper;     // 0 no limit, s>=1: limit relaxed by s-1 around the mean
     double mu, sigma, gamma; int dist; double span;   // span<=0: only centred
     const double* counts;                              // recommendation counts (dist=2)
     int64_t truth_rep;                                 // >=0: reuse one truth in every replicate
@@ -257,11 +259,11 @@ struct Tester {                                       // local ids 0..m-1 for th
     int unresolved = 0;
     struct Op { int nr = 0, na = 0; int8_t rem[4][2], add[4][2]; bool full = false; vector<std::pair<int, int>> plan; };
 
-    void make(int m_, int M, bool lower, bool upper) {
+    void make(int m_, int M, int lower, int upper) {
         m = m_; int F = m * (m - 1) / 2; q = std::min(M, F); r = q;
-        L = lower && m ? 2 * q / m : 0;
-        U = upper && m ? (2 * q + m - 1) / m : std::min(q, std::max(0, m - 1));
-        all = q == F; open = all || (L == 0 && U == std::min(q, m - 1));
+        L = lower && m ? std::max(0, 2 * q / m - (lower - 1)) : 0;
+        U = std::min(q, std::max(0, m - 1)); if (upper && m) U = std::min(U, (2 * q + m - 1) / m + (upper - 1));
+        all = q == F; open = all || (L == 0 && U == std::min(q, std::max(0, m - 1)));
         for (int i = 0; i < m; i++) { std::memset(st[i], 0, m); dH[i] = dW[i] = 0; }
         if (!open) init();
     }
@@ -509,7 +511,7 @@ struct Low {                                          // leading eigenpairs of S
         double s[P], t1 = v, t2 = sq;
         for (int a = 0; a < p; a++) { double d = V[a][i] - V[a][j]; s[a] = d * d; t1 -= s[a] / val[a]; t2 -= s[a] / (val[a] * val[a]); }
         t1 = std::max(0., t1); t2 = std::max(0., t2); if (p == n - 1) t1 = t2 = 0;
-        double ratio = t1 > 0 ? t2 / t1 : 0;          // 1/lambda of the tail, one effective mode
+        double ratio = t1 > 0 ? std::min(t2 / t1, 1 / val[p - 1]) : 0;   // 1/lambda of the tail, one effective mode; the cap removes round-off
         double lo = val[0], hi = p > 1 ? val[1] : val[0] + 2 * w + 1;
         if (s[0] < 1e-18) return lo;
         hi = std::min(hi, lo + w * s[0] * (1 + 1e-9) + 1e-300);
@@ -706,8 +708,9 @@ struct Survey {
                     for (int c = 0; c < size; c++) { Pair q; bool ok;
                         g.s = w.tie.raw(k, ts.q - left + c);
                         if (stage2 ? rule == R_RANDOM : p.stage1 == S1_RANDOM) ok = pick(t2, [&](int, int) { return 0.; }, g, q, op);
-                        else if (!stage2) { bool cn = p.stage1 == S1_CONNECT;
-                            ok = pick_key(t2, [&](int a, int b) { return (cn && lab[a] == lab[b] ? 1e12 : 0) + (ex[a] + ex[b]) * 1e5 + nn[a][b]; }, g, q, op); }
+                        else if (!stage2) { bool cn = p.stage1 != S1_EXPOSURE, ct = p.stage1 == S1_COUNT, jn = p.stage1 == S1_JOIN;
+                            ok = pick_key(t2, [&](int a, int b) { double x = ex[a] + ex[b], c = nn[a][b];
+                                return (cn && lab[a] == lab[b] ? 1e12 : 0) + (jn ? 0 : ct ? c * 1e5 + x : x * 1e5 + c); }, g, q, op); }
                         else if (rule == R_EXP) ok = pick_key(t2, [&](int a, int b) { return ex[a] + ex[b]; }, g, q, op);
                         else if (rule == R_CONN) {
                             vector<double> ub(m * m);   // first-order value bounds the gain from above
@@ -775,7 +778,7 @@ struct Survey {
 };
 
 Env unpack(const double* x, const double* counts) {
-    return Env{int(x[0]), int(x[1]), int(x[2]), x[3] != 0, x[4] != 0, x[5], x[6], x[7], int(x[8]), x[9], counts, int64_t(x[10])};
+    return Env{int(x[0]), int(x[1]), int(x[2]), int(x[3]), int(x[4]), x[5], x[6], x[7], int(x[8]), x[9], counts, int64_t(x[10])};
 }
 }  // namespace
 

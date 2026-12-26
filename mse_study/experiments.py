@@ -1,7 +1,7 @@
-"""All designs of the study. python experiments.py {0a|0b|1|3|4|5|case|bias} [workers]"""
+"""All designs of the study. python experiments.py {0a|0b|1|3|4|size|5|case|bias} [workers]"""
 import json
 import sys
-from dataclasses import replace
+from dataclasses import asdict, replace
 from itertools import product
 from math import ceil, log
 from pathlib import Path
@@ -15,44 +15,57 @@ from runner import ROOT, run
 
 BASE = Env()
 ITEMS, TESTERS, QUOTAS = (10, 30, 50, 100), (10, 50, 100, 300), (10, 20, 30)
-SHARES, SIGMAS = (.4, .6), (.5, 1.)
 RANDOM = Policy("random", "connected", 0, "random", "batch", 1)
 PATHCOL = dict(A=3, v=4, D=5, conn=6, w=7)
 LOWER = {"A", "v", "w"}
 
 
-# ------------------------------------------------------------------ 0a. connectivity in all 48 resources
+# ------------------------------------------------------------------ 0a. connectivity
+SIZES = {10: (5, 10), 30: (5, 10, 20, 30), 50: (5, 10, 20, 40, 50), 100: (5, 10, 20, 40, 100)}      # mean number of known items
+SPREADS = (0., .5, 1., 1.5)
+LIMITS = (0, 3, 2, 1)                                # none, mean +-2, mean +-1, strict
+
+
+def base_size(n):
+    return 5 if n == 10 else 20
+
+
+def conditions(n, K, M):
+    """Set size, tester spread, skew, distribution, span. With every item known the spread and skew are void."""
+    for m, sd, g, d, sp in product(SIZES[n], SPREADS, (0., 1.), ("normal", "uniform"), (log(19), 0.)):
+        if m < n or (sd, g) == (.5, 0.):
+            yield Env(n, K, M, 1, 1, m / n, sd, g, d, sp)
+
+
 def _connect(args):
     env, reps = args
-    pols = [Policy(s, "never", 0, "random", "batch", 1) for s in ("connect", "exposure", "random")]
-    hit = np.zeros((reps, 4), bool)
-    at = np.full((reps, 3), np.nan)
+    pols = [Policy(s, "never", 0, "random", "batch", 1) for s in ("connect", "count", "join", "random")]
+    hit = np.zeros((reps, 5), bool)
+    at = np.full((reps, 4), np.nan)
     for r in range(reps):
         o = simulate(env, pols, 10, r, mode=1)
-        hit[r, :3] = o[:, 0] == 0
-        at[r] = np.where(hit[r, :3], o[:, COLS.index("connected_at")], np.nan)
-        if hit[r, :3].any():
-            hit[r, 3] = True
-        else:                                        # Appendix A: necessary conditions with all sets known
+        hit[r, :4] = o[:, 0] == 0
+        at[r] = np.where(hit[r, :4], o[:, COLS.index("connected_at")], np.nan)
+        if hit[r, :4].any():
+            hit[r, 4] = True
+        else:                                        # necessary conditions with all sets known
             _, sets, _ = world(env, 10, r)
             m = sets.sum(1)
             adj = sets.T.astype(int) @ sets.astype(int)
-            hit[r, 3] = np.minimum(env.M, m * (m - 1) // 2).sum() >= env.n - 1 and connected_components(adj)[0] == 1
-    unknown = (hit[:, 3] & ~hit[:, :3].any(1)).mean()
-    return [env.n, env.K, env.M, env.lower, env.upper, env.gamma, env.share, env.sigma, env.span == 0,
-            *hit.mean(0), unknown, *np.nanmean(np.vstack([at, np.full(3, np.nan)]), 0)]
+            hit[r, 4] = np.minimum(env.M, m * (m - 1) // 2).sum() >= env.n - 1 and connected_components(adj)[0] == 1
+    return [env.n, env.K, env.M, env.lower, round(env.share * env.n), env.sigma, env.gamma, env.dist != "normal", env.span == 0,
+            *hit.mean(0), *[np.nanmean(x) if np.isfinite(x).any() else np.nan for x in at.T]]
 
 
-def exp0a(workers, reps=100):
-    envs = [replace(BASE, n=n, K=K, M=M, lower=lo, upper=hi, gamma=g, share=s, sigma=sd, span=sp)
-            for n, K, M, lo, hi, g, s, sd, sp in product(ITEMS, TESTERS, QUOTAS, (False, True), (False, True), (0., 1.), SHARES, SIGMAS, (log(19), 0.))]
-    for e in {replace(e, K=100, M=30, lower=True, upper=True) for e in envs}:
-        e.mu
+def exp0a(workers, reps=60):
+    """Every resource combination and set condition under strict limits, then relaxed limits at the default span."""
+    envs = [e for n, K, M in product(ITEMS, TESTERS, QUOTAS) for e in conditions(n, K, M)]
+    envs += [replace(e, lower=l, upper=l) for e in envs if e.sigma == .5 and e.dist == "normal" and e.span for l in (0, 2, 3)]
     with ProcessPoolExecutor(workers) as pool:
-        rows = list(pool.map(_connect, [(e, reps) for e in envs], chunksize=8))
+        rows = list(pool.map(_connect, [(e, reps if e.K < 300 else reps // 4) for e in envs], chunksize=8))
     ROOT.mkdir(exist_ok=True)
     np.savetxt(ROOT / "exp0_connect.csv", np.array(rows, float), delimiter=",", comments="", fmt="%.6g",
-               header="n,K,M,lower,upper,gamma,share,sigma,free_span,p_connect,p_exposure,p_random,p_possible,p_unknown,t_connect,t_exposure,t_random")
+               header="n,K,M,limit,size,sigma,gamma,uniform,free_span,p_connect,p_count,p_join,p_random,p_possible,t_connect,t_count,t_join,t_random")
 
 
 # ------------------------------------------------------------------ 0b. transition thresholds
@@ -63,7 +76,7 @@ def _paths(args):
 
 def exp0b(workers, reps=200):
     out = {}
-    for s in ("connect", "exposure", "random"):
+    for s in ("connect", "count", "join"):
         with ProcessPoolExecutor(workers) as pool:
             base = sum(pool.map(_paths, [(BASE, s, range(a, a + 10)) for a in range(0, reps, 10)]), [])
             skew = sum(pool.map(_paths, [(replace(BASE, gamma=1.), s, range(a, a + 10)) for a in range(0, reps, 10)]), [])
@@ -98,6 +111,7 @@ def screen_envs():
     skew = replace(BASE, gamma=1.)
     return {"L0U0": replace(BASE, lower=False, upper=False), "L1U0": replace(BASE, upper=False),
             "L0U1": replace(BASE, lower=False), "L1U1": BASE,
+            "loose1": replace(BASE, lower=2, upper=2), "loose2": replace(BASE, lower=3, upper=3), "known10": replace(BASE, share=.2),
             "skew": skew, "free_span": replace(BASE, span=0.), "M10": replace(BASE, M=10), "n30M20": replace(BASE, n=30, M=20)}
 
 
@@ -117,84 +131,102 @@ def transitions(stage1, K, thresholds):
 
 
 def exp3(workers, reps=100):
+    """The connect-exposure rule on 100 blocks; the two alternatives on the first 60 of the same blocks (folder exp3b)."""
     th = json.loads((ROOT / "exp0_thresholds.json").read_text())
     rules = json.loads((ROOT / "selected_stage2.json").read_text())
     envs = screen_envs()
-    cases = []
-    for name in ("L1U1", "skew", "free_span", "M10"):
-        env = envs[name]
-        pols = [Policy(s, t, x, **g) for g in rules for s in ("connect", "exposure", "random") for t, x in transitions(s, env.K, th)]
-        cases.append((name, env, pols + [RANDOM], reps))
-    run("exp3", cases, 101, workers)            # same blocks as experiment 1-2
+    for folder, stages, k in (("exp3", ("connect", "exposure", "random"), reps), ("exp3b", ("count", "join"), 60)):
+        cases = []
+        for name in ("L1U1", "skew", "free_span", "M10"):
+            env = envs[name]
+            pols = [Policy(s, t, x, **g) for g in rules for s in stages for t, x in transitions(s, env.K, th)]
+            cases.append((name, env, pols + ([RANDOM] if folder == "exp3" else []), k))
+        run(folder, cases, 101, workers)             # same blocks as experiment 1-2
 
 
-# ------------------------------------------------------------------ 4. all environment variables
-RESOURCES = [(n, K, M) for n, K in ((10, 50), (10, 100), (10, 300), (30, 100), (30, 300), (50, 100), (50, 300), (100, 300)) for M in QUOTAS]
-FACTORS = ("lower", "upper", "share", "sigma", "gamma", "dist", "span")
-LEVELS = dict(lower=(True, False), upper=(True, False), share=(.4, .6), sigma=(.5, 1.), gamma=(0., 1.), dist=("normal", "uniform"), span=(log(19), 0.))
+# ------------------------------------------------------------------ 4. all condition variables
+CELLS = [(n, K, M) for n in ITEMS for K in TESTERS for M in QUOTAS]
+PER_CELL = 4
 
 
-def model_matrix(rows):
-    """Intercept, resource cells (n,K) and M, seven two-level factors, all their pairs, and factor x resource slopes."""
-    cells = sorted({(r[0], r[1]) for r in rows})
-    X = []
-    for n, K, M, *z in rows:
-        z = np.array(z, float)
-        res = [np.log(n / 40) / 1.2, np.log(K / 150) / .9, (M - 20) / 10]
-        x = [float((n, K) == c) for c in cells] + [res[2], res[2] ** 2 - 2 / 3]
-        x += list(z) + [z[i] * z[j] for i in range(7) for j in range(i + 1, 7)] + [r * v for r in res for v in z]
-        X.append(x)
-    return np.array(X)
+def reachable(share=.95, reps=60):
+    """Conditions of each resource cell in which the connect-first rule links every item in at least 95% of surveys."""
+    z = np.genfromtxt(ROOT / "exp0_connect.csv", delimiter=",", names=True)
+    ok = {(int(r["n"]), int(r["K"]), int(r["M"]), int(r["size"]), r["sigma"], r["gamma"], int(r["uniform"]), int(r["free_span"])): r["p_connect"] for r in z if r["limit"] == 1}
+    key = lambda e: (e.n, e.K, e.M, round(e.share * e.n), e.sigma, e.gamma, int(e.dist != "normal"), int(e.span == 0))
+    return {c: [e for e in conditions(*c) if ok[key(e)] >= share] for c in CELLS}
 
 
-def expansion_design(extra=5, seed=20261226, sweeps=6):
-    """Baseline conditions in every resource cell plus `extra` runs chosen to maximise log det X'X."""
+def features(env):
+    """Resource cell, quota, limits (none, +-2, +-1, strict), set size, spread, skew, distribution, span and their interactions."""
+    cells = sorted({c[:2] for c in CELLS})
+    n, K, M = np.log(env.n / 40) / 1.2, np.log(env.K / 100) / 1.6, (env.M - 20) / 10
+    lo, up = [{0: -1., 3: -1 / 3, 2: 1 / 3, 1: 1.}[int(x)] for x in (env.lower, env.upper)]
+    size, sd = np.log(env.share * env.n / 18) / 1.4, (env.sigma - .75) / .75
+    z = [lo, up, size, sd, 2 * (env.gamma > 0) - 1, 2 * (env.dist != "normal") - 1, 2 * (env.span == 0) - 1]
+    x = [float((env.n, env.K) == c) for c in cells] + [M, M * M] + z + [lo * lo, up * up, size * size, sd * sd]
+    return np.array(x + [a * b for i, a in enumerate(z) for b in z[i + 1:]] + [r * v for r in (n, K, M) for v in z])
+
+
+def baseline(n, K, M):
+    return Env(n, K, M, share=base_size(n) / n)
+
+
+def expansion_design(seed=20261227, sweeps=5, exclude=(), per_cell=PER_CELL, with_base=True):
+    """Per resource cell: the baseline condition if reachable, then conditions chosen to maximise log det X'X."""
     rng = np.random.default_rng(seed)
-    grid = np.array(list(product((-1, 1), repeat=7)))
-    grid = grid[(grid != -1).any(1)]                 # -1 everywhere is the baseline condition
-    best = None
-    for start in range(4):
-        pick = np.array([rng.choice(len(grid), extra, replace=False) for _ in RESOURCES])
-        rows = lambda p: [(*r, *[-1] * 7) for r in RESOURCES] + [(*r, *grid[j]) for r, q in zip(RESOURCES, p) for j in q]
-        X = model_matrix(rows(pick))
-        P = np.linalg.inv(X.T @ X + 1e-6 * np.eye(X.shape[1]))
-        for _ in range(sweeps):
-            changed = 0
-            for a, r in enumerate(RESOURCES):
-                cand = model_matrix([(*r, *g) for g in grid] + [(*q, *[-1] * 7) for q in RESOURCES])[:len(grid)]
-                for b in range(extra):
-                    x = cand[pick[a, b]]
-                    d_x, d_c, d_xc = x @ P @ x, np.einsum("ij,jk,ik->i", cand, P, cand), cand @ P @ x
-                    gain = (1 + d_c) * (1 - d_x) + d_xc ** 2      # det ratio after replacing x by each candidate
-                    gain[pick[a]] = 0
-                    j = int(gain.argmax())
-                    if gain[j] > 1 + 1e-9:
-                        for v, sg in ((cand[j], 1), (x, -1)):
-                            u = P @ v
-                            P -= sg * np.outer(u, u) / (1 + sg * v @ u)
-                        pick[a, b] = j
-                        changed += 1
-            if not changed:
-                break
-        X = model_matrix(rows(pick))
-        ld = np.linalg.slogdet(X.T @ X)[1]
-        if best is None or ld > best[0]:
-            best = ld, rows(pick)
-    return best[1]
+    pool = reachable()
+    cand, fixed = {}, []
+    for c, envs in pool.items():
+        full = [replace(e, lower=a, upper=b) for e in envs for a in LIMITS for b in LIMITS]
+        full = [e for e in full if e != baseline(*c) and e not in exclude]
+        if with_base and baseline(*c) in envs:
+            fixed.append(baseline(*c))
+        idx = rng.permutation(len(full))[:600]        # a random subset of each cell keeps the exchange fast
+        cand[c] = [full[i] for i in idx]
+    F = {c: np.array([features(e) for e in v]) for c, v in cand.items() if v}
+    base = np.array([features(e) for e in fixed]) if fixed else np.zeros((0, len(features(BASE))))
+    has = {c: any((e.n, e.K, e.M) == c for e in fixed) for c in F}
+    pick = {c: list(rng.choice(len(F[c]), min(len(F[c]), per_cell - has[c]), replace=False)) for c in F}
+    X = np.vstack([base] + [F[c][p] for c, p in pick.items()])
+    P = np.linalg.inv(X.T @ X + 1e-4 * np.eye(X.shape[1]))
+    for _ in range(sweeps):
+        changed = 0
+        for c, p in pick.items():
+            for b in range(len(p)):
+                x = F[c][p[b]]
+                d_x, d_c, d_xc = x @ P @ x, np.einsum("ij,jk,ik->i", F[c], P, F[c]), F[c] @ P @ x
+                gain = (1 + d_c) * (1 - d_x) + d_xc ** 2      # det ratio after replacing x by each candidate
+                gain[p] = 0
+                j = int(gain.argmax())
+                if gain[j] > 1 + 1e-6:
+                    for v, sg in ((F[c][j], 1), (x, -1)):
+                        u = P @ v
+                        P -= sg * np.outer(u, u) / (1 + sg * v @ u)
+                    p[b] = j
+                    changed += 1
+        if not changed:
+            break
+    return fixed + [cand[c][j] for c, p in pick.items() for j in p]
+
+
+def label(env, k):
+    return f"n{env.n}_K{env.K}_M{env.M}_{k}"
 
 
 def expansion_cases():
-    out = {}
-    count = {}
-    for n, K, M, *z in expansion_design():
-        env = Env(n, K, M, **{f: LEVELS[f][int(v > 0)] for f, v in zip(FACTORS, z)})
-        if all(v < 0 for v in z):
-            name = f"n{n}_K{K}_M{M}_base"
-        else:
-            count[n, K, M] = count.get((n, K, M), 0) + 1
-            name = f"n{n}_K{K}_M{M}_{count[n, K, M]}"
-        out[name] = env
-    return out
+    """Read the stored design so that later code changes cannot move it."""
+    f = ROOT / "design4.json"
+    if not f.exists():
+        count, out = {}, {}
+        for env in expansion_design():
+            c = (env.n, env.K, env.M)
+            k = "base" if env == baseline(*c) else count.setdefault(c, 0) + 1
+            if k != "base":
+                count[c] = k
+            out[label(env, k)] = asdict(env)
+        f.write_text(json.dumps(out, indent=0))
+    return {k: Env(**{**v, "counts": tuple(v["counts"])}) for k, v in json.loads(f.read_text()).items()}
 
 
 def final_policies():
@@ -205,24 +237,65 @@ def final_policies():
     return [p["name"] for p in spec], build
 
 
+def budget(env, reps):
+    """Fewer repetitions where one survey is expensive."""
+    return reps if env.n * env.K <= 9000 else reps // 2 if env.n < 100 else 3 * reps // 10
+
+
 def exp4(workers, reps=100):
     _, build = final_policies()
-    cases = [(name, env, build(env), reps if env.n < 100 else reps // 2) for name, env in expansion_cases().items()]
-    run("exp4", cases, 404, workers, chunk=5)
+    run("exp4", [(name, env, build(env), budget(env, reps)) for name, env in expansion_cases().items()], 414, workers, chunk=5)
 
 
-# ------------------------------------------------------------------ 5. fresh random numbers, contrasts fixed in advance
-def exp5(workers, reps=300):
-    plan = json.loads((ROOT / "confirm_plan.json").read_text())
+# ------------------------------------------------------------------ how many items one tester knows
+SETTINGS = {"base": dict(M=30), "M10": dict(M=10), "skewM10": dict(M=10, gamma=1.)}
+
+
+def size_cases():
+    """Mean set size from 4 items to every item with everything else fixed."""
+    out = {}
+    for tag, kw in SETTINGS.items():
+        for m in (4, 5, 7, 10, 15, 20, 30, 40, 50):
+            if m < 50 or tag != "skewM10":
+                out[f"n50_{tag}_{m}"] = Env(50, 100, share=m / 50, **kw)
+    for m in (5, 7, 10, 20, 40, 100):
+        out[f"n100_M10_{m}"] = Env(100, 300, share=m / 100, M=10)
+    for n in (10, 30):                                # the same number of known items in smaller surveys
+        for m in (5, 10, 20):
+            if m <= n:
+                out[f"n{n}_M10_{m}"] = Env(n, 100, share=m / n, M=10)
+    return out
+
+
+def expsize(workers, reps=150):
     _, build = final_policies()
-    names, _ = final_policies()
-    cases = []
+    run("size", [(name, env, build(env), reps if env.n < 100 else 40) for name, env in size_cases().items()], 808, workers)
+
+
+# ------------------------------------------------------------------ 5. fresh random numbers, claims fixed in advance
+def fresh_cases():
+    """One condition per resource cell drawn at random from all reachable conditions, none of them used in experiment 4."""
+    f = ROOT / "design5.json"
+    if not f.exists():
+        rng = np.random.default_rng(5051227)
+        used = set(expansion_cases().values())
+        out = {}
+        for c, envs in reachable().items():
+            full = [replace(e, lower=a, upper=b) for e in envs for a in LIMITS for b in LIMITS]
+            full = [e for e in full if e not in used]
+            if full:
+                out[label(full[0], "new")] = asdict(full[rng.integers(len(full))])
+        f.write_text(json.dumps(out, indent=0))
+    return {k: Env(**{**v, "counts": tuple(v["counts"])}) for k, v in json.loads(f.read_text()).items()}
+
+
+def exp5(workers, reps=100):
+    names, build = final_policies()
+    run("exp5", [(name, env, build(env), budget(env, reps)) for name, env in fresh_cases().items()], 525, workers, chunk=5)
+    plan = json.loads((ROOT / "confirm_plan.json").read_text())
     allc = expansion_cases()
-    for item in plan:
-        env = allc[item["env"]]
-        pols = dict(zip(names, build(env)))
-        cases.append((item["env"], env, [pols[p] for p in item["policies"]], reps))
-    run("exp5", cases, 505, workers)
+    cases = [(p["env"], allc[p["env"]], [dict(zip(names, build(allc[p["env"]])))[q] for q in p["policies"]], 300) for p in plan["contrasts"]]
+    run("exp5c", cases, 525, workers)
 
 
 # ------------------------------------------------------------------ recommendation counts (Option 2)

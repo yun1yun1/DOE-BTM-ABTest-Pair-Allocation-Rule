@@ -10,7 +10,7 @@ import numpy as np
 from scipy.optimize import brentq
 
 HERE = Path(__file__).resolve().parent
-STAGE1 = ("connect", "exposure", "random")
+STAGE1 = ("connect", "exposure", "random", "count", "join")
 RULES = ("A", "D", "v", "w", "conn", "exp", "random")
 TRIGGERS = ("connected", "exp", "testers", "A", "v", "D", "conn", "w", "never")
 DIST = ("normal", "uniform", "recommend")
@@ -49,8 +49,8 @@ class Env:
     n: int = 50
     K: int = 100
     M: int = 30
-    lower: bool = True
-    upper: bool = True
+    lower: int = True              # 0 none, 1 floor of the mean, 2 floor-1, 3 floor-2
+    upper: int = True              # 0 none, 1 ceiling of the mean, 2 ceiling+1, 3 ceiling+2
     share: float = .4
     sigma: float = .5
     gamma: float = 0.
@@ -90,6 +90,8 @@ class Policy:
 @lru_cache(None)
 def calibrate(n, share, sigma, gamma, dist, span, counts, draws=4000):
     """mu such that the mean eligible set has share*n items (fixed pilot draws)."""
+    if share >= 1:
+        return 50.                 # every tester knows every item
     rng = np.random.default_rng(20261226)
     if dist == "normal":
         u = rng.standard_normal((draws, n))
