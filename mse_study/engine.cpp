@@ -229,7 +229,15 @@ struct Model {
     }
     bool restart(double tol) {                        // the maximiser is unique, so a cold start is always valid
         if (robust(tol)) return true;
-        std::memset(beta, 0, sizeof beta); return robust(tol);
+        std::memset(beta, 0, sizeof beta); if (robust(tol)) return true;
+        alignas(64) double d[NM], t[NM];              // last resort: plain damped steps
+        for (int it = 0; it < 20000; it++) {
+            if (!eval(beta, true)) return false;
+            double v = value(beta), h = .5; if (step(d) < std::max(tol, 1e-7)) return true;
+            for (; h > 1e-9; h *= .5) { for (int i = 0; i < n; i++) t[i] = beta[i] + h * d[i]; if (eval(t, true) && value(t) >= v - 1e-12 * (1 + std::fabs(v))) break; }
+            std::memcpy(beta, t, sizeof t);
+        }
+        return eval(beta, true) && step(d) < 1e-3;
     }
     // First Fisher step for a single new response, using a rank-one update of S.
     void nudge(int i, int j, bool win) {

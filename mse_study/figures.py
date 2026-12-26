@@ -80,6 +80,59 @@ def scale(out):
     fig.tight_layout(rect=(0, .07, 1, 1)); fig.savefig(out / "scale.pdf")
 
 
+PCOL = {"무작위": "#444444", "기본안(A)": ORANGE, "연결 강도": BLUE, "차이 분산": AQUA, "노출 균형": YELLOW, "늦은 A": VIOLET}
+
+
+def table4():
+    import csv
+    rows = list(csv.DictReader(open(ROOT / "exp4_table.csv")))
+    for r in rows:
+        for k, v in r.items():
+            if k not in ("env", "dist", "policy"):
+                r[k] = float(v)
+    return rows
+
+
+def spread(out):
+    rows = table4(); names = [p for p in PCOL if p != "무작위"][::-1]
+    rng = np.random.default_rng(1)
+    fig, a = plt.subplots(figsize=(6.5, 2.5))
+    lim = (-35, 200)
+    for y, p in enumerate(names):
+        v = np.array([r["vs_random"] for r in rows if r["policy"] == p]); c = np.clip(v, *lim)
+        a.scatter(c, y + rng.uniform(-.24, .24, len(v)), s=9, color=PCOL[p], alpha=.55, lw=0)
+        a.plot([np.median(v)] * 2, [y - .36, y + .36], color=INK, lw=1.6)
+        a.text(np.median(v) + 1.5, y + .37, f"중앙값 {np.median(v):+.1f}%", fontsize=7, va="bottom")
+        if (v > lim[1]).any():
+            a.text(lim[1] + 3, y, f"200% 초과\n{int((v > lim[1]).sum())}개", fontsize=6.8, va="center", color=MUTED)
+    a.axvline(0, color=GRAY, lw=.8, ls=(0, (3, 3))); a.set_yticks(range(len(names)), names); a.tick_params(axis="y", colors=INK)
+    a.set_xlim(lim[0], lim[1] + 2); a.set_ylim(-.6, len(names) - .3); a.grid(axis="x", color=GRID, lw=.5); a.set_axisbelow(True)
+    a.set_xlabel("무작위 정책 대비 MSE 변화(%).  0보다 왼쪽이면 무작위보다 정확하다")
+    fig.tight_layout(); fig.savefig(out / "spread.pdf")
+
+
+def factors(out):
+    rows = table4(); names = ["연결 강도", "차이 분산", "노출 균형", "늦은 A"]
+    groups = [("item 수", "n", [(10, "10개"), (30, "30개"), (50, "50개"), (100, "100개")]), ("tester 수", "K", [(50, "50명"), (100, "100명"), (300, "300명")]),
+              ("최대 질문 수", "M", [(10, "10회"), (20, "20회"), (30, "30회")]), ("편중도", "gamma", [(0, "0"), (1, "1")]), ("점수 범위", "free_span", [(0, "log 19 고정"), (1, "고정 안 함")]),
+              ("집합 크기", "share", [(.4, "40%"), (.6, "60%")]), ("크기 차이 σ", "sigma", [(.5, "0.5"), (1, "1.0")]), ("노출 하한", "lower", [(1, "적용"), (0, "없음")]), ("노출 상한", "upper", [(1, "적용"), (0, "없음")]),
+              ("분포", "dist", [("normal", "정규"), ("uniform", "균등")])]
+    fig, a = plt.subplots(figsize=(6.5, 5.0)); y = 0; ticks = []
+    for g, k, lv in groups:
+        for v, lab in lv:
+            xs = [np.mean([r["vs_random"] for r in rows if r["policy"] == p and r[k] == v]) for p in names]
+            a.plot([min(xs), max(xs)], [y, y], color=GRID, lw=2, zorder=1, solid_capstyle="round")
+            for p, x in zip(names, xs):
+                a.scatter(x, y, s=26, color=PCOL[p], edgecolor="white", lw=.7, zorder=3, label=p if y == 0 else None)
+            ticks.append((y, lab)); y -= 1
+        a.text(-.17, y + 1 + (len(lv) - 1) / 2, g, transform=a.get_yaxis_transform(), ha="right", va="center", fontsize=8, fontweight="bold")
+        y -= .7
+    a.axvline(0, color=GRAY, lw=.8, ls=(0, (3, 3))); a.set_yticks([t[0] for t in ticks], [t[1] for t in ticks]); a.set_ylim(y + .6, .8)
+    a.grid(axis="x", color=GRID, lw=.5); a.set_axisbelow(True); a.set_xlabel("무작위 정책 대비 평균 MSE 변화(%)")
+    fig.legend(*a.get_legend_handles_labels(), ncol=4, frameon=False, fontsize=7.5, loc="lower center")
+    fig.tight_layout(rect=(0, .035, 1, 1)); fig.savefig(out / "factors.pdf")
+
+
 if __name__ == "__main__":
     out = Path(sys.argv[1]); out.mkdir(exist_ok=True, parents=True)
     for name in sys.argv[2:] or ["connection", "switching", "scale"]:

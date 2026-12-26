@@ -1,7 +1,8 @@
-"""Why scores inflate: are items with extreme early estimates asked about less often?
+"""Why scores inflate.
 
-At the moment the graph becomes connected, mark the items with the largest |estimate|.
-Then compare, for later testers who know an item, how often each policy asked about it.
+When the graph first becomes connected, mark the fifth of items with the largest |estimate|.
+For each policy record how often marked items are asked about afterwards, how far apart the
+paired items truly are, and how much of the early overestimate is left at the end.
 """
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -43,20 +44,24 @@ def one(args):
         fair = (sets[k0 + 1:] * np.where(size > 1, 2 * q / np.maximum(size, 1), 0)[k0 + 1:, None]).sum(0)
         early = np.mean(np.abs(first[mark]) - np.abs(beta[mark]))
         gap = np.abs(beta[later[:, 1]] - beta[later[:, 2]]).mean()
-        out.append([seen[mark].sum() / fair[mark].sum(), seen[~mark].sum() / fair[~mark].sum(), early, gap])
+        for k, i, j, a, s in log[t0:]:
+            W[(i, j) if a else (j, i)] += 1
+        final = firth(W, tol=1e-6)
+        late = np.mean(np.abs(final[mark]) - np.abs(beta[mark]))
+        out.append([seen[mark].sum() / fair[mark].sum(), seen[~mark].sum() / fair[~mark].sum(), early, gap, late])
     return out
 
 
 if __name__ == "__main__":
     rows = []
-    for tag, env in (("M30", Env(lower=False, upper=False)), ("M30_limits", Env()), ("M10_limits", Env(M=10)), ("M10", Env(M=10, lower=False, upper=False))):
-        with ProcessPoolExecutor(2) as pool:
+    for tag, env in (("M30", Env()), ("M10", Env(M=10))):
+        with ProcessPoolExecutor(1) as pool:
             r = [x for x in pool.map(one, [(env, i) for i in range(100)], chunksize=5) if x]
         r = np.array(r)
         for a, (rule, _) in enumerate(RULES):
             rows.append([tag, rule, len(r), *r[:, a].mean(0)])
             print(tag, rule, len(r), r[:, a].mean(0).round(3), flush=True)
     with open(ROOT / "exposure_marked.csv", "w") as f:
-        f.write("env,rule,surveys,marked,others,early_excess,true_gap\n")
+        f.write("env,rule,surveys,marked,others,early_excess,true_gap,final_excess\n")
         for x in rows:
             f.write(",".join(map(str, x)) + "\n")

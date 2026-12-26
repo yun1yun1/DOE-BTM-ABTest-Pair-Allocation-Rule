@@ -1,0 +1,56 @@
+[
+ {
+  "name": "무작위",
+  "stage1": "random",
+  "trigger": "connected",
+  "theta": 0.0,
+  "rule": "random",
+  "scope": "batch",
+  "batch": 1
+ },
+ {
+  "name": "기본안(A)",
+  "stage1": "connect",
+  "trigger": "connected",
+  "theta": 0.0,
+  "rule": "A",
+  "scope": "all",
+  "batch": 1
+ },
+ {
+  "name": "연결 강도",
+  "stage1": "connect",
+  "trigger": "connected",
+  "theta": 0.0,
+  "rule": "conn",
+  "scope": "batch",
+  "batch": 5
+ },
+ {
+  "name": "차이 분산",
+  "stage1": "connect",
+  "trigger": "connected",
+  "theta": 0.0,
+  "rule": "v",
+  "scope": "batch",
+  "batch": 5
+ },
+ {
+  "name": "노출 균형",
+  "stage1": "connect",
+  "trigger": "connected",
+  "theta": 0.0,
+  "rule": "exp",
+  "scope": "batch",
+  "batch": 0
+ },
+ {
+  "name": "늦은 A",
+  "stage1": "connect",
+  "trigger": "v",
+  "theta": 0.28106750448844187,
+  "rule": "A",
+  "scope": "all",
+  "batch": 1
+ }
+]
