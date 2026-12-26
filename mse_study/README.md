@@ -35,6 +35,8 @@ python diagnose.py               # 초반 과대추정의 추적
 | `test_engine.py` | 같은 난수와 동점 규칙으로 `../code/btplan`과 비교 |
 | `analyze1.py`, `analyze3.py`, `analyze4.py`, `analyze5.py` | 실험별 요약과 검정 |
 | `latex_tables.py`, `figures.py` | 보고서의 표와 그림 |
+| `check_report.py` | 보고서 본문에 쓴 수치를 저장된 결과에서 다시 계산해 대조 |
+| `diagnose.py`, `timing.py` | 초반 과대추정의 추적, 조사 한 건의 계산 시간 |
 | `summary/` | 보고서에 쓴 요약표(CSV, JSON) |
 
 ## 난수와 재현

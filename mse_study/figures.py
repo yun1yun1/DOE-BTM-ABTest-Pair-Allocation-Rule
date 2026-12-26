@@ -1,4 +1,5 @@
 """Figures of the report. python figures.py OUTDIR [name ...]"""
+import json
 import sys
 import warnings
 from pathlib import Path
@@ -90,6 +91,7 @@ def table4():
         for k, v in r.items():
             if k not in ("env", "dist", "policy"):
                 r[k] = float(v)
+        r["range"] = "log19" if not r["free_span"] else "wide" if r["dist"] == "normal" else "narrow"
     return rows
 
 
@@ -97,7 +99,7 @@ def spread(out):
     rows = table4(); names = [p for p in PCOL if p != "무작위"][::-1]
     rng = np.random.default_rng(1)
     fig, a = plt.subplots(figsize=(6.5, 2.5))
-    lim = (-35, 200)
+    lim = (-60, 200)
     for y, p in enumerate(names):
         v = np.array([r["vs_random"] for r in rows if r["policy"] == p]); c = np.clip(v, *lim)
         a.scatter(c, y + rng.uniform(-.24, .24, len(v)), s=9, color=PCOL[p], alpha=.55, lw=0)
@@ -114,9 +116,8 @@ def spread(out):
 def factors(out):
     rows = table4(); names = ["연결 강도", "차이 분산", "노출 균형", "늦은 A"]
     groups = [("item 수", "n", [(10, "10개"), (30, "30개"), (50, "50개"), (100, "100개")]), ("tester 수", "K", [(50, "50명"), (100, "100명"), (300, "300명")]),
-              ("최대 질문 수", "M", [(10, "10회"), (20, "20회"), (30, "30회")]), ("편중도", "gamma", [(0, "0"), (1, "1")]), ("점수 범위", "free_span", [(0, "log 19 고정"), (1, "고정 안 함")]),
-              ("집합 크기", "share", [(.4, "40%"), (.6, "60%")]), ("크기 차이 σ", "sigma", [(.5, "0.5"), (1, "1.0")]), ("노출 하한", "lower", [(1, "적용"), (0, "없음")]), ("노출 상한", "upper", [(1, "적용"), (0, "없음")]),
-              ("분포", "dist", [("normal", "정규"), ("uniform", "균등")])]
+              ("최대 질문 수", "M", [(10, "10회"), (20, "20회"), (30, "30회")]), ("편중도", "gamma", [(0, "0"), (1, "1")]), ("점수 범위", "range", [("wide", "넓음"), ("log19", "log 19"), ("narrow", "좁음")]),
+              ("집합 크기", "share", [(.4, "40%"), (.6, "60%")]), ("크기 차이 σ", "sigma", [(.5, "0.5"), (1, "1.0")]), ("노출 하한", "lower", [(1, "적용"), (0, "없음")]), ("노출 상한", "upper", [(1, "적용"), (0, "없음")])]
     fig, a = plt.subplots(figsize=(6.5, 5.0)); y = 0; ticks = []
     for g, k, lv in groups:
         for v, lab in lv:
@@ -131,6 +132,27 @@ def factors(out):
     a.grid(axis="x", color=GRID, lw=.5); a.set_axisbelow(True); a.set_xlabel("무작위 정책 대비 평균 MSE 변화(%)")
     fig.legend(*a.get_legend_handles_labels(), ncol=4, frameon=False, fontsize=7.5, loc="lower center")
     fig.tight_layout(rect=(0, .035, 1, 1)); fig.savefig(out / "factors.pdf")
+
+
+LAB5 = {"n50_K100_M30_base": "item 50, 100명, M=30, 기준", "n50_K100_M10_base": "item 50, 100명, M=10, 기준", "n50_K100_M10_4": "item 50, 100명, M=10, 편중·좁음", "n50_K300_M10_5": "item 50, 300명, M=10, 넓음",
+        "n30_K300_M20_2": "item 30, 300명, M=20, 편중 없음", "n30_K100_M20_3": "item 30, 100명, M=20, 편중·넓음", "n100_K300_M10_base": "item 100, 300명, M=10, 기준"}
+
+
+def confirm(out):
+    rows = json.loads((ROOT / "exp5_table.json").read_text())
+    fig, a = plt.subplots(figsize=(6.5, 3.35)); n = len(rows)
+    for i, r in enumerate(rows):
+        y = n - 1 - i; sig = r["holm"] < .05; c = BLUE if sig else GRAY
+        pct = lambda x: 100 * x / r["mb"]
+        a.plot([pct(r["lo"]), pct(r["hi"])], [y, y], color=c, lw=2, solid_capstyle="round")
+        a.scatter(pct(r["mean"]), y, s=30, color=c, edgecolor="white", lw=.8, zorder=3)
+        a.scatter(100 * r["explored_ratio"], y, s=22, marker="D", facecolor="none", edgecolor=MUTED, lw=.8, zorder=2)
+        a.text(-.015, y + .17, f"{r['a']} − {r['b']}", transform=a.get_yaxis_transform(), ha="right", va="center", fontsize=7.8, fontweight="bold")
+        a.text(-.015, y - .24, LAB5[r["env"]], transform=a.get_yaxis_transform(), ha="right", va="center", fontsize=6.6, color=MUTED)
+        a.text(1.015, y, f"{pct(r['mean']):+.1f}%  " + (f"p={r['holm']:.2g}" if r["holm"] >= .001 else "p<0.001"), transform=a.get_yaxis_transform(), va="center", fontsize=7.2)
+    a.axvline(0, color=GRAY, lw=.8, ls=(0, (3, 3))); a.set_yticks([]); a.spines["left"].set_visible(False); a.set_ylim(-.7, n - .3)
+    a.set_xlabel("뒤 정책 대비 MSE 차이(%).  0보다 왼쪽이면 앞 정책이 정확하다"); a.grid(axis="x", color=GRID, lw=.5); a.set_axisbelow(True)
+    fig.subplots_adjust(left=.33, right=.83, top=.99, bottom=.14); fig.savefig(out / "confirm.pdf")
 
 
 if __name__ == "__main__":
