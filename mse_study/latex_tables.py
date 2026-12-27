@@ -7,7 +7,7 @@ from stats import *
 
 warnings.filterwarnings("ignore")
 RULE = dict(A="A-최적", D="D-최적", v="차이 분산", w="승률 가중치", conn="연결 강도", exp="최소 노출", random="무작위")
-ENVS = ["L1U1", "L0U0", "loose2", "loose1", "known10", "skew", "free_span", "M10", "n30M20"]
+ENVS = ["L1U1", "L0U0", "loose2", "loose1", "L1U0", "L0U1", "known10", "skew", "free_span", "M10", "n30M20"]
 
 
 def screen(out):
@@ -71,7 +71,7 @@ def reach(out):
 
 def stage1(out):
     """Stage 1 rules: paired change against the exposure-first rule, averaged over the 22 switching conditions."""
-    lab = dict(L1U1="기준 조건", skew="편중도 1", free_span="점수 범위 비고정", M10="$M=10$")
+    lab = dict(L1U1="기준 실험조건", skew="편중도 1", free_span="점수 범위 비고정", M10="$M=10$")
     f = lambda c, b: f"${100 * c['mean'] / b:+.1f}$ [{100 * c['lo'] / b:+.1f}, {100 * c['hi'] / b:+.1f}]".replace("[-", "[$-$").replace(", -", ", $-$")
     text = []
     for e, name in lab.items():
@@ -95,7 +95,7 @@ def overall(out, name="exp4", file="overall"):
         q = [r for r in rows if r["policy"] == p]
         ex = np.array([r["excess"] for r in q])
         sig = lambda f: "--" if p == "완전 무작위" else str(sum(f(r) for r in q))
-        text.append(f"{p} & {sum(r['best'] for r in q):.0f} & {sum(r['tied'] for r in q):.0f} & {np.nanmean(ex):.1f} & {np.nanmedian(ex):.1f} & {np.nanquantile(ex, .9):.1f} & {np.nanmax(ex):,.0f} & {sig(lambda r: r['vs_random_hi'] < 0)} & {sig(lambda r: r['vs_random_lo'] > 0)}" + r"\\")
+        text.append(f"\\pn{{{NUM[p]}}} {p} & {sum(r['best'] for r in q):.0f} & {sum(r['tied'] for r in q):.0f} & {np.nanmean(ex):.1f} & {np.nanmedian(ex):.1f} & {np.nanquantile(ex, .9):.1f} & {np.nanmax(ex):,.0f} & {sig(lambda r: r['vs_random_hi'] < 0)} & {sig(lambda r: r['vs_random_lo'] > 0)}" + r"\\")
     (out / f"{file}.tex").write_text("\n".join(text))
 
 
@@ -115,7 +115,7 @@ def byexpo(out, name="exp4", file="byexpo"):
 def guide(out):
     rows = [r for r in rows4() if 2 * r["pairs"] / r["n"] >= 40]
     text = []
-    for g, gl in ((0, "없음"), (1, "있음")):
+    for g, gl in ((0, "0"), (1, "1")):
         for k, lab in (("narrow", "좁음 (약 2)"), ("log19", r"$\log19\approx2.9$"), ("wide", "넓음 (3--5)")):
             q = {p: np.array([r["excess"] for r in rows if r["policy"] == p and r["gamma"] == g and r["range"] == k]) for p in POL}
             m = {p: np.nanmean(v) for p, v in q.items()}
@@ -135,7 +135,11 @@ def limits(out):
         text.append(("아는 item 수" if k == 5 else "") + f" & {lab} & " + " & ".join((r"\textbf{%.1f}" if m[p] == min(m.values()) else "%.1f") % m[p] for p in SHOW) + r"\\" + (r"\midrule" if k == 999 else ""))
     for k in (0, .5, 1, 1.5):
         m = {p: np.nanmean([r["excess"] for r in rows if r["policy"] == p and r["sigma"] == k and not r["known_all"]]) for p in POL}
+        if k == .5:                                  # 42 conditions keep every variable but the resources at its baseline value
+            b = {p: np.nanmean([r["excess"] for r in rows if r["policy"] == p and r["sigma"] == k and not r["known_all"] and not r["env"].endswith("base")]) for p in POL}
         text.append((r"크기 차이 $\sigma_{\mathrm{testers}}$" if k == 0 else "") + f" & {k:g} & " + " & ".join((r"\textbf{%.1f}" if m[p] == min(m.values()) else "%.1f") % m[p] for p in SHOW) + r"\\")
+        if k == .5:
+            text.append(r" & 0.5 (42개 제외) & " + " & ".join((r"\textbf{%.1f}" if b[p] == min(b.values()) else "%.1f") % b[p] for p in SHOW) + r"\\")
     (out / "limits.tex").write_text("\n".join(text))
 
 
@@ -209,8 +213,8 @@ def metrics(out):
     rows = rows4(); text = []
     for p in SHOW:
         q = [r for r in rows if r["policy"] == p]; b = {r["env"]: r for r in rows if r["policy"] == "완전 무작위"}
-        rel = lambda k: 100 * (np.exp(np.nanmean([np.log(r[k] / b[r["env"]][k]) for r in q if np.isfinite(b[r["env"]]["mse"])])) - 1)
-        text.append(f"{p} & ${rel('mse'):+.1f}$ & ${rel('rmse'):+.1f}$ & ${rel('mae'):+.1f}$ & {100 * np.nanmean([r['top10'] for r in q if r['n'] >= 30]):.1f} & {np.nanmean([r['slope'] for r in q]):.3f} & ${rel('mse_adj'):+.1f}$ & {np.nanmean([r['fits'] for r in q if r['n'] == 50 and r['K'] == 100]):,.0f}" + r"\\")
+        rel = lambda k: 100 * (np.exp(np.nanmean([np.log(r["rel_" + k]) for r in q if np.isfinite(b[r["env"]]["mse"])])) - 1)
+        text.append(f"\\pn{{{NUM[p]}}} {p} & ${rel('mse'):+.1f}$ & ${rel('rmse'):+.1f}$ & ${rel('mae'):+.1f}$ & {100 * np.nanmean([r['top10'] for r in q if r['n'] >= 30]):.1f} & {np.nanmean([r['slope'] for r in q]):.3f} & ${rel('mse_adj'):+.1f}$ & {np.nanmean([r['fits'] for r in q if r['n'] == 50 and r['K'] == 100]):,.0f}" + r"\\")
     (out / "metrics.tex").write_text("\n".join(text))
 
 
@@ -226,7 +230,7 @@ def rangetab(out):
 
 def thresholds(out):
     d = json.loads((ROOT / "exp0_thresholds.json").read_text())["connect"]
-    lab = dict(A=r"평균 분산 $\mathrm{tr}(\Sigma)/n_{\mathrm{items}}$ (이하)", v=r"최대 차이 분산 $\max v_{ij}$ (이하)", D=r"로그 행렬식 $\log\det I/(n_{\mathrm{items}}-1)$ (이상)", conn=r"연결 강도 $\lambda_2$ (이상)", w=r"가중치의 최대 변화량 (이하)")
+    lab = dict(A=r"평균 분산 $\mathrm{tr}(\Sigma)/n_{\mathrm{items}}$ (이하)", v=r"최대 차이 분산 $\max v_{ij}$ (이하)", D=r"로그 행렬식 $\log\det I_{-1}/(n_{\mathrm{items}}-1)$ (이상)", conn=r"연결 강도 $\lambda_2$ (이상)", w=r"가중치의 최대 변화량 (이하)")
     text = []
     for k, l in lab.items():
         q = [r for r in d if r["trigger"] == k]
@@ -236,17 +240,100 @@ def thresholds(out):
 
 def case(out):
     text = []
-    for M in (20, 25, 30, 35):
+    for M in (5, 10, 20, 25, 30, 35):
         r = Result("case", f"M{M}"); m = r.mean(common=True); x = 2 * r.mean("t")[0] / r.env.n
         cells = [f"{m[k]:.4f}" for k in (6, 5, 4, 7, 2, 1, 0)]
         c = r.contrast(1, 0)
-        text.append(f"{M} & {x:.0f} & " + " & ".join(cells) + f" & {4.8 / x:.4f}" + r"\\")
+        text.append(f"{M} & {x:.0f} & " + " & ".join(cells) + (f" & {4.8 / x:.4f}" if x >= 40 else " & --") + r"\\" + (r"\midrule" if M == 10 else ""))
     (out / "case.tex").write_text("\n".join(text))
+
+
+# ------------------------------------------------------------------ version 4
+NUM = dict(zip(SHOW, range(1, 7)))
+num = lambda x, d=1: f"${x:+.{d}f}$"
+span = lambda q, d=1: f"{num(q['change'], d)} [{num(q['lo'], d)}, {num(q['hi'], d)}]"
+
+
+def follow():
+    return json.loads((ROOT / "followup.json").read_text())
+
+
+def excess1():
+    """Excess over the best of the 77 settings of the first screening, per rule and switching time."""
+    M = np.array([Result("exp1", e).mean() for e in ("L1U1", "L0U0", "L1U0", "L0U1", "loose1", "loose2", "known10", "skew", "free_span", "M10", "n30M20")])
+    return 100 * (M / M.min(1, keepdims=True) - 1), Result("exp1", "L1U1").policies
+
+
+def excess2():
+    """The same for the second screening with the exposure order in Stage 1."""
+    R = [Result("exp3", e) for e in ("L1U1", "skew", "free_span", "M10")]
+    k = [i for i, p in enumerate(R[0].policies) if p.stage1 == "connect"] + [len(R[0].policies) - 1]
+    M = np.array([r.mean()[k] for r in R])
+    return 100 * (M / M.min(1, keepdims=True) - 1), [R[0].policies[i] for i in k]
+
+
+def select(out):
+    f = lambda x: f"{x.mean():.1f} ({x.max():.0f})"
+    ex, P = excess1(); ix = {(p.stage1, p.trigger, p.rule, p.scope, p.batch): i for i, p in enumerate(P)}; text = []
+    for q in ("exp", "v", "conn", "random", "A", "D", "w"):
+        text.append(RULE[q] + " & " + " & ".join(f(ex[:, ix["connect", t, q, "all" if q in "AD" else "batch", 1]]) for t in ("connected", "exp", "testers")) + r"\\")
+    (out / "select1.tex").write_text("\n".join(text))
+    ex, P = excess2(); text = []
+    for lab, t, th in (("연결 직후", "connected", 0), ("모든 item이 20번 이상 나온 뒤", "exp", 20), ("tester의 절반이 마친 뒤", "testers", 50), (r"최대 차이 분산이 0.281 이하", "v", .2811), (r"평균 분산이 0.083 이하", "A", .08281), (r"$\lambda_2$가 2.02 이상", "conn", 2.018)):
+        text.append(lab + " & " + " & ".join(f(ex[:, next(i for i, p in enumerate(P) if p.rule == q and p.trigger == t and abs(p.theta - th) < .002)]) for q in ("v", "conn", "A")) + r"\\")
+    (out / "select2.tex").write_text("\n".join(text))
+
+
+def lowtab(out):
+    text = []
+    for r in follow()["low"]:
+        c = lambda t: f"${r[t][0]:+,.1f}$" if abs(r[t][0]) < 100 else f"${r[t][0]:+,.0f}$"
+        d = 1 if abs(r["all"][0]) < 100 else 0
+        text.append((r"\midrule " if r["setting"] == "노출 균형" else "") + f"{r['setting']} & {c('all')} [${r['all'][1]:+.{d}f}$, ${r['all'][2]:+.{d}f}$] & {c('0')} & {c('10')} & {c('20')}" + r"\\")
+    (out / "low.tex").write_text("\n".join(text).replace("$-0.0$", "$0.0$"))
+
+
+def gaptab(out):
+    import csv
+    z = {(int(r["M"]), r["rule"]): r for r in csv.DictReader(open(ROOT / "chosen_gap.csv"))}; Q = ("random", "exp", "conn", "v", "A", "D", "w")
+    text = [f"{lab} & " + " & ".join(f"{float(z[M, q][k]):.2f}" for q in Q) + r"\\" + e for lab, M, k, e in (("기준 실험조건: 추정 점수 차이", 30, "gap", ""), ("기준 실험조건: 추정 승률", 30, "favourite", r"\addlinespace"), ("$M=10$: 추정 점수 차이", 10, "gap", ""), ("$M=10$: 추정 승률", 10, "favourite", ""))]
+    (out / "gap.tex").write_text("\n".join(text))
+
+
+def designtab(out):
+    import csv
+    z = {}
+    for r in csv.DictReader(open(ROOT / "design_loss.csv")):
+        z.setdefault(r["condition"], {})[r["policy"]] = {k: float(v) for k, v in r.items() if k not in ("condition", "policy")}
+    text = []
+    for c, q in list(z.items())[:5]:
+        v, b = q["차이 분산"], q["노출 균형"]
+        text.append(f"{c} & {b['exposure']:.0f} & {v['information']:.3f} & {b['information']:.3f} & {num(100 * (v['design'] / b['design'] - 1))} & {num(100 * (v['mse'] / b['mse'] - 1))} [{num(v['mse_lo'])}, {num(v['mse_hi'])}]" + r"\\")
+    (out / "design.tex").write_text("\n".join(text))
+
+
+def switchtab(out):
+    lab = {0: "40회 미만", 40: "40--80회", 80: "80--160회", 160: "160회 이상"}; text = []
+    for r in follow()["switching"]:
+        text.append(f"{lab[r['lo']]} & {r['n']} & " + " & ".join(f"{r[k]:.1f}" if r[k] < 1 else f"{r[k]:.0f}" for k in ("switched0", "switched1", "stage2_0", "stage2_1")) + r"\\")
+    (out / "switch.tex").write_text("\n".join(text))
+
+
+def confirmtab(out):
+    text = []
+    for i, r in enumerate(follow()["fresh"]):
+        text.append(("40회 미만" if i == 0 else "40회 이상" if i == 3 else "") + f" & {r['a']} $-$ {r['b']} & {r['n']} & {span(r)} & {r['wins']} & " + ("$<0.001$" if r["holm"] < .001 else f"{r['holm']:.3f}" if r["holm"] < .01 else f"{r['holm']:.2f}") + r"\\" + (r"\midrule" if i == 2 else ""))
+    (out / "fresh.tex").write_text("\n".join(text))
+
+
+def rangeeffect(out):
+    z = follow()["range"]; text = []
+    for k, lab in (("narrow", "좁음 (약 2)"), ("log19", r"$\log19\approx2.9$"), ("wide", "넓음 (3--5)")):
+        text.append(lab + " & " + " & ".join(f"{span(z[f'{k}_{g}_above'])} & {z[f'{k}_{g}_above']['n']}" for g in (0, 1)) + r"\\")
+    (out / "rangeeffect.tex").write_text("\n".join(text).replace("$-0.0$", "$0.0$"))
 
 
 if __name__ == "__main__":
     out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
-    for f in sys.argv[2:] or ["screen", "scope", "stage1", "reach", "thresholds", "case", "rangetab", "overall", "byexpo", "guide", "limits", "knowntab", "budget", "every", "cells", "metrics"]:
+    for f in sys.argv[2:] or ["screen", "scope", "stage1", "reach", "thresholds", "case", "rangetab", "overall", "byexpo", "guide", "limits", "knowntab", "budget", "every", "cells", "metrics", "select", "lowtab", "gaptab", "designtab", "switchtab", "confirmtab", "rangeeffect"]:
         globals()[f](out)
-    if (ROOT / "exp5_table.csv").exists() and len(sys.argv) == 2:
-        overall(out, "exp5", "fresh")

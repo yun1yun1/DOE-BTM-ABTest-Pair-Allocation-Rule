@@ -1,6 +1,6 @@
 [
  {
-  "name": "무작위",
+  "name": "완전 무작위",
   "stage1": "random",
   "trigger": "connected",
   "theta": 0.0,
@@ -9,7 +9,7 @@
   "batch": 1
  },
  {
-  "name": "기본안(A)",
+  "name": "즉시 A-최적",
   "stage1": "connect",
   "trigger": "connected",
   "theta": 0.0,
@@ -45,7 +45,7 @@
   "batch": 0
  },
  {
-  "name": "늦은 A",
+  "name": "지연 A-최적",
   "stage1": "connect",
   "trigger": "v",
   "theta": 0.28106750448844187,

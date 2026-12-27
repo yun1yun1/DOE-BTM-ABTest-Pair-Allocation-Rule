@@ -131,11 +131,11 @@ def transitions(stage1, K, thresholds):
 
 
 def exp3(workers, reps=100):
-    """The connect-exposure rule on 100 blocks; the two alternatives on the first 40 of the same blocks (folder exp3b)."""
+    """The exposure order on 100 blocks; the two other Stage 1 rules on the first 40 of the same blocks (folder exp3b)."""
     th = json.loads((ROOT / "exp0_thresholds.json").read_text())
     rules = json.loads((ROOT / "selected_stage2.json").read_text())
     envs = screen_envs()
-    for folder, stages, k in (("exp3", ("connect", "exposure", "random"), reps), ("exp3b", ("count", "join"), 40)):
+    for folder, stages, k in (("exp3", ("connect",), reps), ("exp3b", ("count", "join"), 40)):
         cases = []
         for name in ("L1U1", "skew", "free_span", "M10"):
             env = envs[name]
@@ -301,8 +301,18 @@ def fresh_cases():
     return {k: Env(**{**v, "counts": tuple(v["counts"])}) for k, v in json.loads(f.read_text()).items()}
 
 
+def check_plan(names):
+    """Stop before hours of simulation if the plan names a policy or a condition that does not exist."""
+    plan, known = json.loads((ROOT / "confirm_plan.json").read_text()), expansion_cases()
+    used = {q for p in plan["contrasts"] for q in p["policies"]} | {q for a, b, _ in plan["fresh"] for q in (a, b)}
+    missing = sorted(used - set(names)) + sorted({p["env"] for p in plan["contrasts"]} - set(known))
+    if missing:
+        raise SystemExit("confirm_plan.json names unknown policies or conditions: " + ", ".join(missing))
+
+
 def exp5(workers, reps=100):
     names, build = final_policies()
+    check_plan(names)
     run("exp5", [(name, env, build(env), budget(env, reps)) for name, env in fresh_cases().items()], 525, workers, chunk=5)
     plan = json.loads((ROOT / "confirm_plan.json").read_text())
     allc = expansion_cases()
@@ -316,10 +326,12 @@ def expcase(workers, reps=300):
     counts = tuple(int(x) for x in (Path(__file__).resolve().parent / "private" / "counts.txt").read_text().split())
     names, build = final_policies()
     cases = []
-    for M in (20, 25, 30, 35):
+    for M in (5, 10, 20, 25, 30, 35):
         env = Env(len(counts), 100, M, dist="recommend", counts=counts)
         cases.append((f"M{M}", env, [Policy(), Policy(trigger="exp", theta=10)] + build(env), reps))
     run("case", cases, 606, workers)
+    whole = Policy(rule="v", scope="batch", batch=0)  # the variance rule, one tester's questions at once
+    run("case_batch", [(n, e, [whole], k) for n, e, _, k in cases if e.M <= 10], 606, workers)
 
 
 # ------------------------------------------------------------------ variance and bias at one fixed truth

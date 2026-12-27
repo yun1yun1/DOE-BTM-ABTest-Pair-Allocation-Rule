@@ -24,16 +24,21 @@ def table(R):
         if (common & ok[:, 0]).sum() < max(10, .5 * common.sum()):
             m[0] = np.nan                              # the random policy mostly fails to connect here
         b = int(np.nanargmin(m))
+        six = common & ok[:, 0]                        # the random policy is compared on surveys in which all six succeeded
+        both = lambda k: np.nanmean((np.sqrt(mse) if k == "rmse" else r.col(k))[six], 0)
+        s = both("mse"); ratio = {k: both(k) / both(k)[0] if np.isfinite(m[0]) else m * np.nan for k in ("mse", "rmse", "mae", "mse_adj")}
+        excess = 100 * (s / s[0] - 1) if b == 0 else 100 * (m / m[b] - 1)
+        excess[0] = 0 if b == 0 else 100 * (s[0] / s[b] - 1) if np.isfinite(m[0]) else np.nan
         for j, p in enumerate(names):
             c = paired(mse[:, j] - mse[:, b]) if j != b else dict(mean=0, lo=0, hi=0, p=1)
             d = paired(mse[:, j] - mse[:, 0]) if np.isfinite(m[0]) else dict(mean=np.nan, lo=np.nan, hi=np.nan)
             rows.append(dict(env=name, n=r.env.n, K=r.env.K, M=r.env.M, lower=int(r.env.lower), upper=int(r.env.upper), size=round(r.env.share * r.env.n), known_all=int(r.env.share >= 1), sigma=r.env.sigma,
                              full=float(np.nanmean(r.col('full_set')[common, 0] / r.env.K)), gamma=r.env.gamma, dist=r.env.dist, free_span=int(r.env.span == 0), policy=p, surveys=len(ok), success=float(ok[:, j].mean()), common=int(common.sum()),
-                             mse=m[j], rmse=float(np.nanmean(np.sqrt(mse[common, j]))), excess=100 * (m[j] / m[b] - 1), best=int(j == b), tied=int(j == b or (c["lo"] <= 0 and np.isfinite(m[j]))),
-                             vs_random=100 * d["mean"] / m[0], vs_random_lo=100 * d["lo"] / m[0], vs_random_hi=100 * d["hi"] / m[0],
+                             mse=m[j], rmse=float(np.nanmean(np.sqrt(mse[common, j]))), excess=excess[j], best=int(j == b), tied=int(j == b or (c["lo"] <= 0 and np.isfinite(m[j]))),
+                             vs_random=100 * d["mean"] / m[0], vs_random_lo=100 * d["lo"] / m[0], vs_random_hi=100 * d["hi"] / m[0], **{"rel_" + k: v[j] for k, v in ratio.items()},
                              mae=float(np.nanmean(r.col("mae")[common, j])), top10=float(np.nanmean(r.col("top10")[common, j])), slope=float(np.nanmean(r.col("slope")[common, j])),
                              mse_adj=float(np.nanmean(r.col("mse_adj")[common, j])), pairs=float(np.nanmean(r.col("t")[common, j])), seconds=float(np.nanmean(r.col("seconds")[common, j])),
-                             fits=float(np.nanmean(r.col("fits")[common, j]))))
+                             fits=float(np.nanmean(r.live_fits()[common, j]))))
     return names, rows
 
 
@@ -55,7 +60,7 @@ if __name__ == "__main__":
     print("conditions", len(R), "surveys", sum(r.data.shape[0] * r.data.shape[1] for r in R.values()), "status", {s: int(sum((r.col("status") == s).sum() for r in R.values())) for s in range(4)}, "undecided", int(sum(np.nansum(r.col("unresolved")) for r in R.values())))
     summary(rows, names)
     mse = np.array([[r["mse"] for r in rows if r["policy"] == p] for p in names])
-    vr = np.log(mse / mse[0])                          # geometric means: one extreme condition cannot dominate
+    vr = np.log(np.array([[r["rel_mse"] for r in rows if r["policy"] == p] for p in names]))      # geometric means: one extreme condition cannot dominate
     meta = {k: np.array([r[k] for r in rows if r["policy"] == names[0]]) for k in ("n", "K", "M", "lower", "upper", "size", "known_all", "sigma", "gamma", "dist", "free_span")}
     for k, x in meta.items():
         for v in sorted(set(x)):
@@ -68,7 +73,7 @@ if __name__ == "__main__":
     X, mse = X[use], mse[:, use]
     if len(X) > X.shape[1]:
         for j, p in enumerate(names[1:], 1):
-            y = np.log(mse[j] / mse[0])
+            y = vr[j][use]
             b, *_ = np.linalg.lstsq(X, y, rcond=None)
             res = y - X @ b
             s2 = res @ res / (len(y) - X.shape[1])

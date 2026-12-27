@@ -25,6 +25,17 @@ class Result:
             x[self.data[:, :, 0] != 0] = np.nan
         return x
 
+    def live_fits(self):
+        """Model fits a real survey needs. A policy that switches on a model-based index must also fit after every batch
+        before the switch; the engine finds that switch on a stored path and leaves those fits out of `fits`."""
+        f = self.col("fits")
+        for j, p in enumerate(self.policies):
+            if p.trigger in ("A", "v", "D", "conn", "w"):
+                assert p.batch == 1
+                c, s, t = (self.col(k)[:, j] for k in ("connected_at", "switched_at", "t"))
+                f[:, j] += np.where(s >= 0, s - c, t - c + 1)
+        return f
+
     @property
     def ok(self):
         return self.data[:, :, 0] == 0

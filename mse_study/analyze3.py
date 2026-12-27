@@ -37,12 +37,6 @@ if __name__ == "__main__":
             sw = np.array([(r.col("switched_at")[:, ii] >= 0).mean() for r in R.values()])
             s2 = np.array([np.nanmean(r.col("stage2_pairs")[:, ii] / r.col("t")[:, ii]) for r in R.values()])
             print(q, k, "MSE/random", (M[:, ii].mean(1) / base.ravel()).round(3), "switched", sw.round(2), "stage2 share", s2.round(2))
-    print("\nstage1 effect (same rule and condition): exposure-connect, random-connect, % of random MSE")
-    for q in ("A", "conn", "v"):
-        ii = {s: [i for i, p in enumerate(P[:-1]) if p.rule == q and p.stage1 == s] for s in ("connect", "exposure", "random")}
-        for s in ("exposure", "random"):
-            print(q, s, [f"{100 * c['mean'] / b:+.1f} [{100 * c['lo'] / b:+.1f},{100 * c['hi'] / b:+.1f}]" for r, b in zip(R.values(), base.ravel())
-                         for c in [paired(np.nanmean(r.col('mse')[:, ii[s]] - r.col('mse')[:, ii['connect']], 1))]])
     print("\nRQ2: waiting minus immediate (connect), gamma 0 and 1, and their difference on common replicates")
     a0, a1 = R["L1U1"], R["skew"]
     for q in ("A", "conn", "v"):

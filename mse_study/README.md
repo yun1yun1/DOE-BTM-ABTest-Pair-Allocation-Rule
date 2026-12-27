@@ -19,12 +19,18 @@ cp selected_stage2.json results/ && python experiments.py 3 2     # 2차 선별
 cp selected_final.json summary/design4.json results/ && python experiments.py 4 2   # 확장 (실험조건 192개)
 python experiments.py size 2     # tester가 아는 item의 수
 cp summary/confirm_plan.json summary/design5.json results/ && python experiments.py 5 2   # 확인 (새 조건 96개, 비교 10개)
+python experiments.py case 2     # 추천 수 사례 (보고서에는 싣지 않음, private/counts.txt가 있을 때만)
 python experiments.py bias 2     # 참 선호도를 고정한 분산과 편향
 python score_range.py            # 점수 범위와 MSE의 관계
 python review_metric.py          # MSE와 RMSE 중 무엇으로 골라도 결론이 같은지
 python diagnose.py               # 초반 과대추정의 추적
 python exchange_check.py 2       # 계획을 다듬는 교환 횟수(0, 16, 64, 256)에 따른 MSE
 python plan_check.py             # 교환 64번으로 얻는 개선량이 4,096번의 몇 %인지
+python analyze4.py exp4 && python analyze4.py exp5 && python analyze5.py    # 확장·확인 실험의 요약표
+python followup.py low 2         # 노출이 적은 실험조건 88개에서 탈락한 설정 여덟 가지
+python followup.py gap 2         # 규칙마다 고른 쌍의 추정 점수 차이
+python followup.py design 2      # 노출이 많을 때 차이 분산이 묻는 쌍
+python followup.py summary       # 결과를 본 뒤에 더한 분석 (저장된 결과만 사용)
 ```
 
 숫자 2는 동시에 실행할 프로세스 수다. 코어 2개에서 전체 실행에 10시간 넘게 걸린다. 실험조건별 결과는 `results/`에 따로 저장되며, 중단한 뒤 같은 명령을 다시 실행하면 끝나지 않은 실험조건부터 이어진다.
@@ -41,6 +47,7 @@ python plan_check.py             # 교환 64번으로 얻는 개선량이 4,096�
 | `test_engine.py` | 같은 난수와 동점 규칙으로 `../code/btplan`과 비교 |
 | `analyze1.py`, `analyze3.py`, `analyze4.py`, `analyze5.py` | 실험별 요약과 검정 |
 | `latex_tables.py`, `figures.py` | 보고서의 표와 그림 |
+| `followup.py` | 확인 실험을 마친 뒤에 더한 보완 실험과 분석 |
 | `check_report.py` | 보고서 본문에 쓴 수치를 저장된 결과에서 다시 계산해 대조 |
 | `tie_check.py`, `score_range.py`, `review_metric.py` | 배정이 갈린 조사의 점검, 점수 범위 보정과 평가 지표의 검토 |
 | `refresh_conn.py` | 연결 강도 규칙만 다시 실행 (반올림 오류를 고친 뒤 사용) |
@@ -53,7 +60,7 @@ python plan_check.py             # 교환 64번으로 얻는 개선량이 4,096�
 
 ## 추천 수 사례
 
-`experiments.py case`는 `private/counts.txt`를 읽는다. 100명 중 각 item을 추천한 사람 수를 한 줄에 하나씩 적은 파일이다. 원자료는 저장소에 넣지 않았다.
+`experiments.py case`는 `private/counts.txt`를 읽는다. 100명 중 각 item을 추천한 사람 수를 한 줄에 하나씩 적은 파일이다. 원자료는 저장소에 넣지 않았다. 버전 4부터 보고서에는 이 사례를 싣지 않는다.
 
 ## 버전 2에서 바뀐 점
 
@@ -62,3 +69,12 @@ python plan_check.py             # 교환 64번으로 얻는 개선량이 4,096�
 - tester가 아는 item의 수를 item 수에 대한 비율이 아니라 개수로 정하고, 5개부터 전부까지 바꾸었다.
 - 실험조건을 144개에서 192개로 늘리고, 확인 실험에 새 실험조건 96개를 더했다.
 - 연결 강도 규칙의 고유값 계산에서 반올림 때문에 개선량이 상한을 넘는 오류를 고쳤다. 버전 1의 결과에는 영향이 거의 없었다.
+
+## 버전 4에서 바뀐 점
+
+- `selected_final.json`의 정책 이름을 지금 코드에 맞추고, 버전 1의 `confirm_plan.json`을 지웠다. 확인 실험의 계획은 `summary/confirm_plan.json`에 있다. 실행 전에 기록한 뒤로 고치지 않았다.
+- 1차·2차 선별에서 버전 1의 Stage1 규칙을 부르던 부분을 뺐고, 정책 이름이 맞지 않으면 실행 전에 멈추게 했다.
+- 완전 무작위 정책과의 비를 두 정책이 모두 성공한 블록에서만 구한다. 조사당 추정 횟수에는 전환할 때를 확인하는 데 쓴 추정도 센다.
+- 확인 실험의 구간을 자원 조합과 공유한 난수를 함께 반영해 다시 구했다.
+- 보고서에서 추천 수 사례를 뺐다. 코드는 남겨 두었다.
+- 노출이 적은 실험조건에서 탈락한 설정을 다시 확인하고, 규칙이 고른 쌍을 분석하는 `followup.py`를 더했다.
