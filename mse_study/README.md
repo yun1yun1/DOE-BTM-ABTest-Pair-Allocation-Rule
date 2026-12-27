@@ -23,6 +23,8 @@ python experiments.py bias 2     # 참 선호도를 고정한 분산과 편향
 python score_range.py            # 점수 범위와 MSE의 관계
 python review_metric.py          # MSE와 RMSE 중 무엇으로 골라도 결론이 같은지
 python diagnose.py               # 초반 과대추정의 추적
+python exchange_check.py 2       # 계획을 다듬는 교환 횟수(0, 16, 64, 256)에 따른 MSE
+python plan_check.py             # 교환 64번으로 얻는 개선량이 4,096번의 몇 %인지
 ```
 
 숫자 2는 동시에 실행할 프로세스 수다. 코어 2개에서 전체 실행에 10시간 넘게 걸린다. 실험조건별 결과는 `results/`에 따로 저장되며, 중단한 뒤 같은 명령을 다시 실행하면 끝나지 않은 실험조건부터 이어진다.

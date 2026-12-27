@@ -130,6 +130,39 @@ files = [(f, g.stem) for f in FOLDERS for g in (ROOT / f).glob("*.npz")]
 print("complete surveys:", sum(int(np.prod(Result(f, g).data.shape[:2])) for f, g in files) + 6 * 400 * 6)
 claim("allocation or numeric failures", sum(int((Result(f, g).data[:, :, 0] >= 2).sum()) for f, g in files), 0, 0)
 claim("undecided completions", sum(np.nansum(Result(f, g).data[:, :, C["unresolved"]]) for f, g in files), 0, 0)
+# version 3: numbers added to sections 5 and 6
+from itertools import combinations
+r = Result("exp1", "L1U1"); ix = {(p.stage1, p.trigger, p.rule, p.scope, p.batch): i for i, p in enumerate(r.policies)}
+one = lambda q: ix["connect", "connected", q, "batch", 1]
+x, y = r.col("mse")[:, one("random")], r.col("mse")[:, one("conn")]
+claim("sd of the MSE between blocks", x.std(ddof=1), .008, .0005); claim("random - minimum exposure", -r.contrast(one("random"), one("exp"))["mean"], .0015, .00006)
+claim("sd of a difference, same blocks", (x - y).std(ddof=1), .010, .0005); claim("sd of a difference, separate blocks", np.hypot(x.std(ddof=1), y.std(ddof=1)), .012, .0005)
+ps, rel4 = [], {}
+for e in E1:
+    q = Result("exp1", e); b = q.mean()[len(q.policies) - 2]
+    for a, c_ in combinations(("random", "exp", "conn", "v"), 2):
+        d = q.contrast(one(a), one(c_)); ps.append(d["p"]); rel4[e, a, c_] = 100 * d["mean"] / b
+claim("four rules: comparisons", len(ps), 66, 0); claim("four rules: significant after Holm", int((holm(np.array(ps)) < .05).sum()), 2, 0)
+claim("difference variance, skew %", rel4["skew", "random", "v"], 15.1, .05); claim("difference variance, free range %", -rel4["free_span", "random", "v"], 12.5, .06)
+claim("four rules, baseline: all within 4%", float(max(abs(v) for k, v in rel4.items() if k[0] == "L1U1") < 4), 1, 0)
+ps = []
+for e in E1[:6]:
+    q = Result("exp1", e); ps += [q.contrast(ix["connect", "connected", a, "all", 1], ix["connect", "connected", a, "batch", 1])["p"] for a in "AD"]
+claim("planning: significant after Holm", int((holm(np.array(ps)) < .05).sum()), 2, 0)
+for e, v in (("L1U1", 50), ("M10", 82)):
+    q = Result("exp1", e); k = ix["connect", "connected", "D", "all", 1]; claim(f"D: share of scale error {e} %", 100 * (1 - q.mean("mse_adj")[k] / q.mean()[k]), v, 1.1)
+import csv
+z = {(a["env"], a["rule"], int(a["tries"])): float(a["mse"]) for a in csv.DictReader(open(ROOT / "exchange_check.csv"))}
+for t, v in zip((0, 16, 64, 256), (.41, .50, .52, .59)):
+    claim(f"D, M=10, {t} exchanges", z["M10", "D", t], v, .005)
+claim("A: lowest and highest over exchanges", min(z["M30", "A", t] for t in (0, 16, 64, 256)), .049, .0005); claim("  highest", max(z["M30", "A", t] for t in (0, 16, 64, 256)), .051, .0005)
+claim("A, M=10: lowest", min(z["M10", "A", t] for t in (0, 16, 64, 256)), .26, .005); claim("  highest", max(z["M10", "A", t] for t in (0, 16, 64, 256)), .28, .005)
+z = np.genfromtxt(ROOT / "plan_check.csv", delimiter=",", names=True)
+for a, v in zip(z[z["tries"] == 0]["mean_percent_of_4096"], (97.3, 98.1)): claim("greedy plan, % of the gain after 4,096 tries", a, v, .06)
+for a in z[z["tries"] == 64]["mean_percent_of_4096"]: claim("64 tries, %", a, 98, .5)
+z = {(a["env"], a["rule"]): a for a in csv.DictReader(open(ROOT / "exposure_shares.csv"))}
+for q, k, v in (("random", "final10", .06), ("random", "final30", .04), ("w", "final10", .21), ("w", "final30", .19)): claim(f"left over {q} {k}", float(z["M30", q][k]), v, .0051)
+
 # theory: constraints, batches and share of non-optimal choices
 rows = [r for r in csv.DictReader(open(ROOT / "expT.csv")) if r["study"] == "T2"]
 t2 = lambda rule, col, strict="1", batch="1", span=2.944: next(
