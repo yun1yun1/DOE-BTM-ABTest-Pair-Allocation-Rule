@@ -120,7 +120,8 @@ claim("bias share M30 %", 100 * b[0][1][1][1] / b[0][1][2][1], 10, .5); claim("b
 claim("var A M10", b[1][1][0][1], .204, .0005); claim("var random M10", b[1][1][0][0], .127, .0005)
 FOLDERS = ("exp1", "exp3", "exp3b", "exp4", "exp5", "exp5c", "size", "low")
 files = [(f, g.stem) for f in FOLDERS for g in (ROOT / f).glob("*.npz")]
-print("complete surveys:", sum(int(np.prod(Result(f, g).data.shape[:2])) for f, g in files) + 6 * 400 * 6)
+n_surveys = sum(Result(f, g).data.shape[0] * (67 if f == "exp3" else Result(f, g).data.shape[1]) for f, g in files) + 6 * 400 * 6
+claim("surveys that estimate scores", n_surveys, 361400, 0)
 claim("allocation or numeric failures", sum(int((Result(f, g).data[:, :, 0] >= 2).sum()) for f, g in files), 0, 0)
 claim("undecided completions", sum(np.nansum(Result(f, g).data[:, :, C["unresolved"]]) for f, g in files), 0, 0)
 # version 3: numbers added to sections 5 and 6
@@ -207,6 +208,11 @@ dz = list(dz.values()); chg = lambda c, k, p="차이 분산": 100 * (c[p][k] / c
 claim("design variance, high exposure, smallest %", min(chg(c, "design") for c in dz[:4]), 2, .5); claim("  largest", max(chg(c, "design") for c in dz[:4]), 25, .5)
 claim("exposure 33: MSE of the variance rule %", chg(dz[4], "mse"), -10, .5); claim("exposure 8: design variance of the connection rule %", chg(dz[6], "design", "연결 강도"), -3, .5); claim("  its MSE %", chg(dz[6], "mse", "연결 강도"), 25, .5)
 
+for r, v in zip([p for p in q["parts"] if p["lo"] != 0 or p["up"] == 10], ((-21.3, -1.0, .3, .83, .92), (-8.3, .8, 1.5, .96, 1.00), (2.4, 5.0, 2.9, .99, 1.00), (-24.0, -.5, .3, .83, .94), (-10.9, 1.5, 1.9, .95, 1.01), (1.5, 4.6, 2.6, .99, 1.00))):
+    for k, x in zip(("mse", "mse_adj", "mae"), v): claim(f"parts {r['data']} from {r['lo']} {k}", r[k]["change"], x, .06)
+    claim("  slope variance", r["slope"]["차이 분산"], v[3], .0055); claim("  slope exposure", r["slope"]["노출 균형"], v[4], .0055)
+r = next(p for p in q["parts"] if p["data"] == "exp5" and p["lo"] == 10); claim("fresh 10-40 lo", r["mse"]["lo"], -15.0, .06); claim("  hi", r["mse"]["hi"], -6.5, .06)
+claim("range groups whose interval excludes 0", sum(v["lo"] > 0 or v["hi"] < 0 for k, v in q["range"].items() if k.endswith("above")), 0, 0)
 # theory: constraints, batches and share of non-optimal choices
 rows = [r for r in csv.DictReader(open(ROOT / "expT.csv")) if r["study"] == "T2"]
 t2 = lambda rule, col, strict="1", batch="1", span=2.944: next(

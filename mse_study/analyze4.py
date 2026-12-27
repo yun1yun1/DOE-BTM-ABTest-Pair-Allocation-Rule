@@ -24,6 +24,7 @@ def table(R):
         if (common & ok[:, 0]).sum() < max(10, .5 * common.sum()):
             m[0] = np.nan                              # the random policy mostly fails to connect here
         b = int(np.nanargmin(m))
+        same = m <= m[b] * (1 + 1e-8)                  # surveys so short that every connecting policy asks an equivalent set
         six = common & ok[:, 0]                        # the random policy is compared on surveys in which all six succeeded
         both = lambda k: np.nanmean((np.sqrt(mse) if k == "rmse" else r.col(k))[six], 0)
         s = both("mse"); ratio = {k: both(k) / both(k)[0] if np.isfinite(m[0]) else m * np.nan for k in ("mse", "rmse", "mae", "mse_adj")}
@@ -34,7 +35,7 @@ def table(R):
             d = paired(mse[:, j] - mse[:, 0]) if np.isfinite(m[0]) else dict(mean=np.nan, lo=np.nan, hi=np.nan)
             rows.append(dict(env=name, n=r.env.n, K=r.env.K, M=r.env.M, lower=int(r.env.lower), upper=int(r.env.upper), size=round(r.env.share * r.env.n), known_all=int(r.env.share >= 1), sigma=r.env.sigma,
                              full=float(np.nanmean(r.col('full_set')[common, 0] / r.env.K)), gamma=r.env.gamma, dist=r.env.dist, free_span=int(r.env.span == 0), policy=p, surveys=len(ok), success=float(ok[:, j].mean()), common=int(common.sum()),
-                             mse=m[j], rmse=float(np.nanmean(np.sqrt(mse[common, j]))), excess=excess[j], best=int(j == b), tied=int(j == b or (c["lo"] <= 0 and np.isfinite(m[j]))),
+                             mse=m[j], rmse=float(np.nanmean(np.sqrt(mse[common, j]))), excess=excess[j], best=int(j == b), joint=int(same.sum() > 1 and same[j]), tied=int(same[j] or (c["lo"] <= 0 <= c["hi"] and np.isfinite(m[j]))),
                              vs_random=100 * d["mean"] / m[0], vs_random_lo=100 * d["lo"] / m[0], vs_random_hi=100 * d["hi"] / m[0], **{"rel_" + k: v[j] for k, v in ratio.items()},
                              mae=float(np.nanmean(r.col("mae")[common, j])), top10=float(np.nanmean(r.col("top10")[common, j])), slope=float(np.nanmean(r.col("slope")[common, j])),
                              mse_adj=float(np.nanmean(r.col("mse_adj")[common, j])), pairs=float(np.nanmean(r.col("t")[common, j])), seconds=float(np.nanmean(r.col("seconds")[common, j])),

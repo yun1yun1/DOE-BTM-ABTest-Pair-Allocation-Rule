@@ -135,6 +135,22 @@ def shared(Z, a, b, scaled=False, draws=2000, seed=1):
     return dict(n=len(S), change=float(g(x.mean())), lo=float(g(q[0])), hi=float(g(q[1])), lo90=float(g(q[2])), hi90=float(g(q[3])), wins=int((x < 0).sum()), p=float(erfc(abs(x.mean()) / np.std(s) / sqrt(2))))
 
 
+def interval(items, draws=2000, seed=1):
+    """Geometric mean of MSE-type ratios with the same resampling as `shared`.
+    items: (resource combination, block values of the first policy, of the second, usable blocks)."""
+    rng = np.random.default_rng(seed); cell = [q[0] for q in items]; group = [[i for i, c in enumerate(cell) if c == u] for u in sorted(set(cell))]
+    stat = lambda w: np.array([log((a[k] * w[:len(a)][k]).sum() / (b[k] * w[:len(a)][k]).sum()) for _, a, b, k in items])
+    x = stat(np.ones(400)); s = []
+    for _ in range(draws):
+        i = np.concatenate([group[j] for j in rng.integers(len(group), size=len(group))]); s.append(stat(rng.exponential(size=400))[i].mean())
+    g = lambda v: float(100 * (np.exp(v) - 1)); q = np.quantile(s, [.025, .975])
+    return dict(n=len(x), change=g(x.mean()), lo=g(q[0]), hi=g(q[1]), wins=int((x < 0).sum()))
+
+
+def pair(Z, a, b, col="mse"):
+    return interval([((z["env"].n, z["env"].K, z["env"].M), z["r"].col(col)[:, a], z["r"].col(col)[:, b], z["five"]) for z in Z])
+
+
 def rule_gain(Z, cut):
     """Use the variance policy below the cut and the exposure policy above it: MSE against always using either."""
     x = np.array([log(z["mean"][V] / z["mean"][B]) for z in Z]); d = np.array([z["d"] for z in Z])
@@ -177,7 +193,11 @@ def summary(workers=1):
     out["cut"] = {f: {str(t): rule_gain(Z, t) for t in (30, 40, 50, 60, 80, 100, 120, 160)} for f, Z in (("exp4", X4), ("exp5", X5))}
     out["always_variance_over_rule"] = -rule_gain(X5, 40)[1] / (100 + rule_gain(X5, 40)[1]) * 100
     out["crossing"] = crossing(X4)
-    out["range"] = {f"{k}_{g}_{s}": ratio(S, V, B) for k in ("narrow", "log19", "wide") for g in (0, 1) for s in ("below", "above") if len(S := [z for z in side[s] if kind(z["env"]) == k and z["env"].gamma == g]) > 2}
+    out["range"] = {f"{k}_{g}_{s}": pair(S, V, B) for k in ("narrow", "log19", "wide") for g in (0, 1) for s in ("below", "above") if len(S := [z for z in side[s] if kind(z["env"]) == k and z["env"].gamma == g]) > 2}
+    # does the variance policy win on the order of the items or on the spread of the scores?
+    out["parts"] = [dict(data=f, lo=lo, up=up, n=len(S), **{k: pair(S, V, B, k) for k in ("mse", "mse_adj", "mae")},
+                         slope={NAMES[j]: float(np.mean([np.nanmean(z["r"].col("slope")[z["five"], j]) for z in S])) for j in (V, B)})
+                    for f, Z in (("exp4", X4), ("exp5", X5)) for lo, up in ((0, 40), (0, 10), (10, 40), (40, 1e9)) if (S := [z for z in Z if lo <= z["d"] < up])]
     W = [z for z in hi if kind(z["env"]) == "wide" and z["env"].gamma == 0]
     out["delayed_wide"] = dict(**ratio(W, D, B), shared=shared(W, D, B), clear=int(sum(paired(z["m"][:, D] - z["m"][:, B])["hi"] < 0 for z in W)))
     def planned(z):
@@ -206,18 +226,19 @@ def summary(workers=1):
     out["below95"] = [int(sum(z["five"].mean() < .95 for z in X4)), float(min(z["five"].mean() for z in X4))]
     out["failing_winner"] = [z["name"] for Z in (X4, X5) for z in Z if z["valid"] and int(np.argmin(z["mean"])) == R and z["r"].ok[:, 0].mean() < z["five"].mean()]
     if list((ROOT / "low").glob("n*.npz")):
-        q = {z["name"]: z for z in X4}; rows = []; lab = list(dropped(100))
+        q = {z["name"]: z for z in X4}; items = [[] for _ in range(9)]; d = []; lab = list(dropped(100)) + ["노출 균형"]
         for f in sorted((ROOT / "low").glob("n*.npz")):
-            r = Result("low", f.stem); z = q[f.stem]; m = z["m"][:len(r.data)]; k = z["five"][:len(m)] & r.ok.all(1)
-            rows.append([z["d"], *np.log(r.col("mse")[k].mean(0) / m[k, V].mean()), log(m[k, B].mean() / m[k, V].mean())])
-        x = np.array(rows); out["low"] = []
-        for j, n in enumerate(lab + ["노출 균형"], 1):
+            r = Result("low", f.stem); z = q[f.stem]; e = z["env"]; m = z["m"][:len(r.data)]; k = z["five"][:len(m)] & r.ok.all(1); d.append(z["d"])
+            for j, x in enumerate([*r.col("mse").T, m[:, B]]):
+                items[j].append(((e.n, e.K, e.M), x, m[:, V], k))
+        d = np.array(d); out["low"] = []; pick = lambda j, lo, up: [q for q, x in zip(items[j], d) if lo <= x < up]
+        for j, n in enumerate(lab):
             e = dict(setting=n)
             for t, lo, up in (("all", 0, 40), ("0", 0, 10), ("10", 10, 20), ("20", 20, 40)):
-                c = paired(x[(x[:, 0] >= lo) & (x[:, 0] < up), j]); e[t] = [float(100 * (np.exp(c[k]) - 1)) for k in ("mean", "lo", "hi")] + [c["n"]]
+                c = interval(pick(j, lo, up)); e[t] = [c["change"], c["lo"], c["hi"], c["n"]]
             out["low"].append(e)
-        c = paired(x[:, 1] - x[:, -1]); out["batch_against_exposure"] = [float(100 * (np.exp(c[k]) - 1)) for k in ("mean", "lo", "hi")]
-        s = x[:, 0] < 10; out["batch_against_exposure_below10"] = float(100 * (np.exp((x[s, 1] - x[s, -1]).mean()) - 1))
+        both = lambda lo, up: interval([(a[0], a[1], b[1], a[3]) for a, b in zip(pick(0, lo, up), pick(8, lo, up))])
+        c = both(0, 40); out["batch_against_exposure"] = [c["change"], c["lo"], c["hi"]]; out["batch_against_exposure_below10"] = both(0, 10)["change"]
     (ROOT / "followup.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
     return out
 

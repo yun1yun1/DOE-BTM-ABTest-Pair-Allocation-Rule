@@ -202,10 +202,10 @@ def every(out):
     for e in sorted(names, key=lambda e: (names[e][0]["n"], names[e][0]["K"], names[e][0]["M"], not e.endswith("base"), e)):
         q = names[e]; r = q[0]
         b = next(x for x in q if x["best"])
-        others = " ".join(short[x["policy"]] for x in q if x["tied"] and not x["best"]) or "--"
+        others = " ".join(short[x["policy"]] for x in q if x["tied"] and not x["best"]) or "없음"
         rng = {"log19": r"$\log19$", "wide": "넓음", "narrow": "좁음"}[r["range"]]
         void = r["known_all"]
-        text.append(f"{r['n']:.0f} & {r['K']:.0f} & {r['M']:.0f} & {lim[int(r['lower'])]} & {lim[int(r['upper'])]} & {'전부' if void else '%d' % r['size']} & {'--' if void else '%.1f' % r['sigma']} & {'--' if void else '%d' % r['gamma']} & {'정규' if r['dist'] == 'normal' else '균등'} & {rng} & {'--' if np.isnan(q[0]['mse']) else '%.4f' % q[0]['mse']} & {b['mse']:.4f} & {b['policy']} & {others}" + r"\\")
+        text.append(f"{r['n']:.0f} & {r['K']:.0f} & {r['M']:.0f} & {lim[int(r['lower'])]} & {lim[int(r['upper'])]} & {'전부' if void else '%d' % r['size']} & {'--' if void else '%.1f' % r['sigma']} & {'--' if void else '%d' % r['gamma']} & {'정규' if r['dist'] == 'normal' else '균등'} & {rng} & {'실패' if np.isnan(q[0]['mse']) else '%.4f' % q[0]['mse']} & {b['mse']:.4f} & {b['policy']} & {others}" + r"\\")
     (out / "every.tex").write_text("\n".join(text))
 
 
@@ -326,6 +326,15 @@ def confirmtab(out):
     (out / "fresh.tex").write_text("\n".join(text))
 
 
+def parts(out):
+    q = {(r["data"], r["lo"], r["up"]): r for r in follow()["parts"]}; text = []
+    for lab, f in (("확장", "exp4"), ("확인", "exp5")):
+        for i, (n, lo, up) in enumerate((("10회 미만", 0, 10), ("10--40회", 10, 40), ("40회 이상", 40, 1e9))):
+            r = q[f, lo, up]
+            text.append(f"{lab if not i else ''} & {n} & {r['n']} & {span(r['mse'])} & {span(r['mse_adj'])} & {span(r['mae'])} & {r['slope']['차이 분산']:.2f} & {r['slope']['노출 균형']:.2f}" + r"\\" + (r"\midrule" if f == "exp4" and i == 2 else ""))
+    (out / "parts.tex").write_text("\n".join(text))
+
+
 def rangeeffect(out):
     z = follow()["range"]; text = []
     for k, lab in (("narrow", "좁음 (약 2)"), ("log19", r"$\log19\approx2.9$"), ("wide", "넓음 (3--5)")):
@@ -335,5 +344,5 @@ def rangeeffect(out):
 
 if __name__ == "__main__":
     out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
-    for f in sys.argv[2:] or ["screen", "scope", "stage1", "reach", "thresholds", "case", "rangetab", "overall", "byexpo", "guide", "limits", "knowntab", "budget", "every", "cells", "metrics", "select", "lowtab", "gaptab", "designtab", "switchtab", "confirmtab", "rangeeffect"]:
+    for f in sys.argv[2:] or ["screen", "scope", "stage1", "reach", "thresholds", "case", "rangetab", "overall", "byexpo", "guide", "limits", "knowntab", "budget", "every", "cells", "metrics", "select", "lowtab", "gaptab", "designtab", "switchtab", "confirmtab", "rangeeffect", "parts"]:
         globals()[f](out)
