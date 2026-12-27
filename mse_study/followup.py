@@ -213,7 +213,8 @@ def summary(workers=1):
             q[f"stage2_{g}"] = float(100 * np.mean([np.nanmean(z["r"].col("stage2_pairs")[z["five"], D] / z["r"].col("t")[z["five"], D]) for z in T]))
         q["switched"] = float(100 * np.mean([(z["r"].data[z["five"], D, C["switched_at"]] > 0).mean() for z in S])); sw.append(q)
     out["switching"] = sw
-    best = [z for z in X4 if int(np.nanargmin(np.where(z["valid"] or np.arange(6) > 0, z["mean"], np.nan))) == D]
+    first = lambda z: np.nanmin(np.where(z["valid"] or np.arange(6) > 0, z["mean"], np.nan))
+    best = [z for z in X4 if z["mean"][D] <= first(z) * (1 + 1e-9)]     # shared first places count
     out["delayed_first"] = dict(n=len(best), never=int(sum((z["r"].data[z["five"], D, C["switched_at"]] <= 0).all() for z in best)))
     rank = {}
     for lab, S in (("from80", [z for z in X4 if z["d"] >= 80 and z["valid"]]), ("below80", [z for z in X4 if z["d"] < 80 and z["valid"]])):

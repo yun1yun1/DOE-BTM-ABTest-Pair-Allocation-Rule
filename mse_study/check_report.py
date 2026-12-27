@@ -171,7 +171,12 @@ claim("always variance against the rule %", q["always_variance_over_rule"], .8, 
 for k, v in (("at", 68), ("lo", 55), ("hi", 83)): claim(f"exposure of equal means {k}", q["crossing"][k], v, .5)
 w = q["delayed_wide"]; claim("delayed A, wide range: conditions", w["n"], 8, 0); claim("  better", w["wins"], 8, 0); claim("  change", w["change"], -3.8, .06); claim("  lo", w["shared"]["lo"], -8.0, .06); claim("  hi", w["shared"]["hi"], .5, .06); claim("  clear alone", w["clear"], 1, 0)
 claim("planned exposure misplaces, expansion", q["planned"]["exp4"]["wrong"], 14, 0); claim("rule with planned exposure %", q["planned"]["exp5"]["gain"], -6.9, .06)
-claim("below 40: surveys that switched %", q["switching"][0]["switched"], .1, .06); claim("delayed A first", q["delayed_first"]["n"], 22, 0); claim("  never switched", q["delayed_first"]["never"], 10, 0)
+claim("below 40: surveys that switched %", q["switching"][0]["switched"], .1, .06); claim("delayed A first", q["delayed_first"]["n"], 26, 0); claim("  never switched", q["delayed_first"]["never"], 14, 0)
+import csv
+T4 = list(csv.DictReader(open("results/exp4_table.csv"))); firsts = lambda p: sum(r["best"] == "1" or r["joint"] == "1" for r in T4 if r["policy"] == p)
+for p, v in (("노출 균형", 32), ("차이 분산", 85), ("연결 강도", 30), ("지연 A-최적", 26), ("완전 무작위", 11), ("즉시 A-최적", 20)): claim(f"first places {p}", firsts(p), v, 0)
+claim("random below 10: conditions compared", sum(r["policy"] == "완전 무작위" and r["excess"] not in ("", "nan") and 2 * float(r["pairs"]) / float(r["n"]) < 10 for r in T4), 17, 0)
+
 z = q["rank"]; claim("rank from 80, delayed A / random", z["from80"]["지연 A-최적"]["mae"], -4.7, .06); claim("  / exposure", z["from80"]["delayed_exposure"][0], -1.9, .06); claim("  conditions", z["from80"]["n"], 72, 0); claim("below 80 / exposure", z["below80"]["delayed_exposure"][0], -.2, .06)
 for r, v in zip(q["slope"], (.83, .95, .96, .98, .99, .99)): claim(f"slope of the variance rule from {r['lo']}", r["slope"], v, .0055)
 claim("conditions below 95% connected", q["below95"][0], 5, 0); claim("  lowest", q["below95"][1], 25 / 30, .001)

@@ -95,7 +95,7 @@ def overall(out, name="exp4", file="overall"):
         q = [r for r in rows if r["policy"] == p]
         ex = np.array([r["excess"] for r in q])
         sig = lambda f: "--" if p == "완전 무작위" else str(sum(f(r) for r in q))
-        text.append(f"\\pn{{{NUM[p]}}} {p} & {sum(r['best'] for r in q):.0f} & {sum(r['tied'] for r in q):.0f} & {np.nanmean(ex):.1f} & {np.nanmedian(ex):.1f} & {np.nanquantile(ex, .9):.1f} & {np.nanmax(ex):,.0f} & {sig(lambda r: r['vs_random_hi'] < 0)} & {sig(lambda r: r['vs_random_lo'] > 0)}" + r"\\")
+        text.append(f"\\pn{{{NUM[p]}}} {p} & {sum(max(r['best'], r['joint']) for r in q):.0f} & {sum(r['tied'] for r in q):.0f} & {np.nanmean(ex):.1f} & {np.nanmedian(ex):.1f} & {np.nanquantile(ex, .9):.1f} & {np.nanmax(ex):,.0f} & {sig(lambda r: r['vs_random_hi'] < 0)} & {sig(lambda r: r['vs_random_lo'] > 0)}" + r"\\")
     (out / f"{file}.tex").write_text("\n".join(text))
 
 
